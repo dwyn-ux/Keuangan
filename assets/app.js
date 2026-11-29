@@ -4861,14 +4861,36 @@ async function insInitTab(f) {
     setStatus('Memuat…');
     try {
       const d = await API.get('/api/insentif?periode=' + encodeURIComponent(p));
-      if (STATE.page !== 'gaji' || STATE.gaji.tab !== 'rekap') { return; }
+      if (STATE.page !== 'gaji' || STATE.gaji.tab !== 'rekap' || periode !== p) { return; }
       gridId = (d.grid && d.grid.id) || null;
-      const baris = (d.grid && Array.isArray(d.grid.baris)) ? d.grid.baris : [];
+      let baris = (d.grid && Array.isArray(d.grid.baris)) ? d.grid.baris : [];
+      let salinanDari = null;
       kotor = false;
       GJ_KOTOR = false;
+      if (!baris.length) {
+        /* periode kosong → bawa baris periode sebelumnya sebagai draf (belum disimpan) */
+        const prev = (GJ.insList || []).find(x => x.periode < p && (x.jumlah || 0) > 0);
+        if (prev) {
+          try {
+            const dp = await API.get('/api/insentif?periode=' + encodeURIComponent(prev.periode));
+            if (STATE.page !== 'gaji' || STATE.gaji.tab !== 'rekap' || periode !== p) { return; }
+            const barisPrev = (dp.grid && Array.isArray(dp.grid.baris)) ? dp.grid.baris : [];
+            if (barisPrev.length) {
+              baris = barisPrev.map(b => ({ id: String(b.id || ''), nama: String(b.nama || ''), c: Object.assign({}, b.c || {}) }));
+              salinanDari = prev.periode;
+              kotor = true;
+              GJ_KOTOR = true;
+            }
+          } catch (e) { /* periode sebelumnya gagal dimuat → biarkan kosong */ }
+        }
+      }
       host.innerHTML = '';
       grid = insBukaGrid(host, baris, tandaiKotor);
-      setStatus(gridId ? 'Tersimpan' : 'Belum ada — belum disimpan');
+      if (salinanDari) {
+        setStatus('Draf salinan dari ' + periodeLabel(salinanDari) + ' — belum disimpan');
+      } else {
+        setStatus(gridId ? 'Tersimpan' : 'Belum ada — belum disimpan');
+      }
       if (!baris.length) {
         const hint = document.createElement('div');
         hint.className = 'ins-kosong';
