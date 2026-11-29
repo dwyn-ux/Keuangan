@@ -2611,6 +2611,7 @@ if ($p === 'pembagian') {
  * DATA GURU & KARYAWAN — sumber orang utk pembayaran gaji
  * GET    p=guru&q=&aktif=1           daftar guru (urut nama)
  * POST   p=guru {nama, jabatan, no_wa, gaji_pokok, gaji_pokok_vol, gaji_pokok_sat,
+ *                gaji_pokok_sma, gaji_pokok_sma_vol,
  *                tunjangan, tunjangan_vol, tunjangan_sat, insentif_rinci[], insentif,
  *                potongan, potongan_vol, potongan_sat, aktif}
  * PUT    p=guru&id=GR-00001 {…}      ubah (hanya field yang dikirim)
@@ -2675,6 +2676,8 @@ function guru_bersih(array $g): array {
         'gaji_pokok' => (float)($g['gaji_pokok'] ?? 0),
         'gaji_pokok_vol' => gaji_vol($g['gaji_pokok_vol'] ?? null),
         'gaji_pokok_sat' => gaji_sat($g['gaji_pokok_sat'] ?? ''),
+        'gaji_pokok_sma' => (float)($g['gaji_pokok_sma'] ?? 0),
+        'gaji_pokok_sma_vol' => gaji_vol($g['gaji_pokok_sma_vol'] ?? null),
         'tunjangan'  => (float)($g['tunjangan'] ?? 0),
         'tunjangan_vol'  => gaji_vol($g['tunjangan_vol'] ?? null),
         'tunjangan_sat'  => gaji_sat($g['tunjangan_sat'] ?? ''),
@@ -2767,13 +2770,10 @@ function baris_sync_guru(array &$db, array &$baris, bool $denganIdentitas): arra
         if ($nama === '') { $dilewati++; continue; }
         $c = (isset($bX['c']) && is_array($bX['c'])) ? $bX['c'] : [];
 
-        /* pokok: psm+psa terisi → jumlah total vol=0; hanya salah satu → satuan+vol; kosong → 0 */
-        $psmJ = ($num($c, 'psmv') > 0) ? $num($c, 'psmv') * $num($c, 'psms') : $num($c, 'psms');
-        $psaJ = ($num($c, 'psav') > 0) ? $num($c, 'psav') * $num($c, 'psas') : $num($c, 'psas');
-        if ($psmJ > 0 && $psaJ > 0) { $pokok = $psmJ + $psaJ; $pokokVol = 0.0; }
-        elseif ($psmJ > 0)          { $pokok = $num($c, 'psms');  $pokokVol = $num($c, 'psmv'); }
-        elseif ($psaJ > 0)          { $pokok = $num($c, 'psas');  $pokokVol = $num($c, 'psav'); }
-        else                        { $pokok = 0.0;               $pokokVol = 0.0; }
+        /* pokok SMP & SMA disimpan TERPISAH (tidak digabung):
+           vol > 0 → kolom = tarif per satuan + vol; vol = 0 → kolom sudah jumlah total */
+        $pokok = $num($c, 'psms');       $pokokVol = $num($c, 'psmv');
+        $pokokSma = $num($c, 'psas');    $pokokSmaVol = $num($c, 'psav');
 
         $jabatan   = $teks($c, 'jbt1n');
         $tunjangan = $num($c, 'jbt1j');   /* total — vol & satuan dikosongkan */
@@ -2842,6 +2842,8 @@ function baris_sync_guru(array &$db, array &$baris, bool $denganIdentitas): arra
                 'gaji_pokok' => $pokok,
                 'gaji_pokok_vol' => $pokokVol,
                 'gaji_pokok_sat' => '',
+                'gaji_pokok_sma' => $pokokSma,
+                'gaji_pokok_sma_vol' => $pokokSmaVol,
                 'tunjangan'  => $tunjangan,
                 'tunjangan_vol'  => 0.0,
                 'tunjangan_sat'  => '',
@@ -2864,6 +2866,8 @@ function baris_sync_guru(array &$db, array &$baris, bool $denganIdentitas): arra
             $g['jabatan'] = $jabatan;
             $g['gaji_pokok'] = $pokok;
             $g['gaji_pokok_vol'] = $pokokVol;
+            $g['gaji_pokok_sma'] = $pokokSma;
+            $g['gaji_pokok_sma_vol'] = $pokokSmaVol;
             /* gaji_pokok_sat tidak disentuh (data lama) */
             $g['tunjangan'] = $tunjangan;
             $g['tunjangan_vol'] = 0.0;
@@ -3105,10 +3109,14 @@ if ($p === 'guru') {
             'no wa'         => 'no_wa', 'nowa' => 'no_wa', 'nomor wa' => 'no_wa', 'whatsapp' => 'no_wa',
             'no whatsapp'   => 'no_wa', 'wa' => 'no_wa', 'no hp' => 'no_wa', 'no hp1' => 'no_wa',
             'gaji pokok'    => 'gaji_pokok', 'pokok' => 'gaji_pokok', 'gaji' => 'gaji_pokok',
+            'gaji pokok smp' => 'gaji_pokok', 'pokok smp' => 'gaji_pokok',
+            'gaji pokok sma' => 'gaji_pokok_sma', 'pokok sma' => 'gaji_pokok_sma',
             'tunjangan'     => 'tunjangan',
             'potongan'      => 'potongan', 'potongan gaji' => 'potongan',
             'volume'        => 'gaji_pokok_vol', 'vol' => 'gaji_pokok_vol',
             'volume pokok'  => 'gaji_pokok_vol', 'vol pokok' => 'gaji_pokok_vol',
+            'volume pokok smp' => 'gaji_pokok_vol', 'vol pokok smp' => 'gaji_pokok_vol',
+            'volume pokok sma' => 'gaji_pokok_sma_vol', 'vol pokok sma' => 'gaji_pokok_sma_vol',
             'satuan'        => 'gaji_pokok_sat', 'sat' => 'gaji_pokok_sat',
             'satuan pokok'  => 'gaji_pokok_sat', 'sat pokok' => 'gaji_pokok_sat',
             'volume tunjangan' => 'tunjangan_vol', 'satuan tunjangan' => 'tunjangan_sat',
@@ -3178,6 +3186,8 @@ if ($p === 'guru') {
                     'gaji_pokok' => gaji_angka($num['gaji_pokok'] ?? null),
                     'gaji_pokok_vol' => gaji_vol($num['gaji_pokok_vol'] ?? null),
                     'gaji_pokok_sat' => $isi['gaji_pokok_sat'],
+                    'gaji_pokok_sma' => gaji_angka($num['gaji_pokok_sma'] ?? null),
+                    'gaji_pokok_sma_vol' => gaji_vol($num['gaji_pokok_sma_vol'] ?? null),
                     'tunjangan'  => gaji_angka($num['tunjangan'] ?? null),
                     'tunjangan_vol'  => gaji_vol($num['tunjangan_vol'] ?? null),
                     'tunjangan_sat'  => $isi['tunjangan_sat'],
@@ -3198,9 +3208,11 @@ if ($p === 'guru') {
                 if ($isi['kelompok'] !== '') { $g['kelompok'] = guru_kelompok($isi['kelompok']); }
                 if ($isi['no_wa'] !== '')   { $g['no_wa'] = $isi['no_wa']; }
                 if (array_key_exists('gaji_pokok', $num)) { $g['gaji_pokok'] = $num['gaji_pokok']; }
+                if (array_key_exists('gaji_pokok_sma', $num)) { $g['gaji_pokok_sma'] = $num['gaji_pokok_sma']; }
                 if (array_key_exists('tunjangan', $num))  { $g['tunjangan'] = $num['tunjangan']; }
                 if (array_key_exists('potongan', $num))   { $g['potongan'] = $num['potongan']; }
                 if (array_key_exists('gaji_pokok_vol', $num)) { $g['gaji_pokok_vol'] = gaji_vol($num['gaji_pokok_vol']); }
+                if (array_key_exists('gaji_pokok_sma_vol', $num)) { $g['gaji_pokok_sma_vol'] = gaji_vol($num['gaji_pokok_sma_vol']); }
                 if (array_key_exists('tunjangan_vol', $num))  { $g['tunjangan_vol']  = gaji_vol($num['tunjangan_vol']); }
                 if (array_key_exists('potongan_vol', $num))   { $g['potongan_vol']   = gaji_vol($num['potongan_vol']); }
                 foreach (['gaji_pokok_sat', 'tunjangan_sat', 'potongan_sat'] as $kS) {
@@ -3301,6 +3313,8 @@ if ($p === 'guru') {
             'gaji_pokok' => gaji_angka($body['gaji_pokok'] ?? null),
             'gaji_pokok_vol' => gaji_vol($body['gaji_pokok_vol'] ?? null),
             'gaji_pokok_sat' => gaji_sat($body['gaji_pokok_sat'] ?? ''),
+            'gaji_pokok_sma' => gaji_angka($body['gaji_pokok_sma'] ?? null),
+            'gaji_pokok_sma_vol' => gaji_vol($body['gaji_pokok_sma_vol'] ?? null),
             'tunjangan'  => gaji_angka($body['tunjangan'] ?? null),
             'tunjangan_vol'  => gaji_vol($body['tunjangan_vol'] ?? null),
             'tunjangan_sat'  => gaji_sat($body['tunjangan_sat'] ?? ''),
@@ -3332,10 +3346,10 @@ if ($p === 'guru') {
             if (array_key_exists($kG, $body)) { $g[$kG] = trim((string)$body[$kG]); }
         }
         if (array_key_exists('kelompok', $body)) { $g['kelompok'] = guru_kelompok($body['kelompok']); }
-        foreach (['gaji_pokok', 'tunjangan', 'potongan'] as $kG) {
+        foreach (['gaji_pokok', 'gaji_pokok_sma', 'tunjangan', 'potongan'] as $kG) {
             if (array_key_exists($kG, $body)) { $g[$kG] = gaji_angka($body[$kG]); }
         }
-        foreach (['gaji_pokok_vol', 'tunjangan_vol', 'potongan_vol'] as $kV) {
+        foreach (['gaji_pokok_vol', 'gaji_pokok_sma_vol', 'tunjangan_vol', 'potongan_vol'] as $kV) {
             if (array_key_exists($kV, $body)) { $g[$kV] = gaji_vol($body[$kV]); }
         }
         foreach (['gaji_pokok_sat', 'tunjangan_sat', 'potongan_sat'] as $kS) {
@@ -3376,6 +3390,7 @@ function gaji_siapkan(array $db, array $items): array {
         $g = find_by_id($db['guru'] ?? [], $gid);
         if (!$g) { fail('Guru tidak ditemukan (' . $gid . ')', 404); }
         $pokok = gaji_angka($itP['gaji_pokok'] ?? null);
+        $pokokSma = gaji_angka($itP['gaji_pokok_sma'] ?? null);
         $tunj  = gaji_angka($itP['tunjangan'] ?? null);
         $rinci = array_key_exists('insentif_rinci', $itP)
             ? rinci_bersih($itP['insentif_rinci'], $db)
@@ -3383,12 +3398,15 @@ function gaji_siapkan(array $db, array $items): array {
         $ins   = rinci_total($rinci);
         $pot   = gaji_angka($itP['potongan'] ?? null);
         $pVol  = gaji_vol($itP['gaji_pokok_vol'] ?? null);
+        $psVol = gaji_vol($itP['gaji_pokok_sma_vol'] ?? null);
         $tVol  = gaji_vol($itP['tunjangan_vol'] ?? null);
         $qVol  = gaji_vol($itP['potongan_vol'] ?? null);
-        $tt    = gaji_jumlah($pokok, $pVol) + gaji_jumlah($tunj, $tVol) + $ins - gaji_jumlah($pot, $qVol);
+        $tt    = gaji_jumlah($pokok, $pVol) + gaji_jumlah($pokokSma, $psVol)
+               + gaji_jumlah($tunj, $tVol) + $ins - gaji_jumlah($pot, $qVol);
         if ($tt < 0) { fail('Total gaji ' . (string)$g['nama'] . ' tidak boleh minus — periksa potongan'); }
         $siap[] = ['g' => $g,
             'gaji_pokok' => $pokok, 'gaji_pokok_vol' => $pVol, 'gaji_pokok_sat' => gaji_sat($itP['gaji_pokok_sat'] ?? ''),
+            'gaji_pokok_sma' => $pokokSma, 'gaji_pokok_sma_vol' => $psVol,
             'tunjangan' => $tunj, 'tunjangan_vol' => $tVol, 'tunjangan_sat' => gaji_sat($itP['tunjangan_sat'] ?? ''),
             'insentif' => $ins, 'insentif_rinci' => $rinci,
             'potongan' => $pot, 'potongan_vol' => $qVol, 'potongan_sat' => gaji_sat($itP['potongan_sat'] ?? ''),
@@ -3412,6 +3430,7 @@ function gaji_grup_jurnal(array $db, array $rowP, string $sumber): array {
         $grup[$src] = ($grup[$src] ?? 0.0) + $n;
     }
     $dasar = gaji_jumlah((float)$rowP['gaji_pokok'], (float)$rowP['gaji_pokok_vol'])
+           + gaji_jumlah((float)($rowP['gaji_pokok_sma'] ?? 0), (float)($rowP['gaji_pokok_sma_vol'] ?? 0))
            + gaji_jumlah((float)$rowP['tunjangan'], (float)$rowP['tunjangan_vol']);
     $grup[$sumber] = ($grup[$sumber] ?? 0.0) + $dasar;
 
@@ -3450,6 +3469,8 @@ function gaji_baris(array $rowP, array $jurnalIds): array {
         'gaji_pokok' => $rowP['gaji_pokok'],
         'gaji_pokok_vol' => $rowP['gaji_pokok_vol'],
         'gaji_pokok_sat' => $rowP['gaji_pokok_sat'],
+        'gaji_pokok_sma' => (float)($rowP['gaji_pokok_sma'] ?? 0),
+        'gaji_pokok_sma_vol' => (float)($rowP['gaji_pokok_sma_vol'] ?? 0),
         'tunjangan'  => $rowP['tunjangan'],
         'tunjangan_vol'  => $rowP['tunjangan_vol'],
         'tunjangan_sat'  => $rowP['tunjangan_sat'],
@@ -3516,6 +3537,8 @@ if ($p === 'gaji') {
                         'gaji_pokok' => (float)($iT['gaji_pokok'] ?? 0),
                         'gaji_pokok_vol' => (float)($iT['gaji_pokok_vol'] ?? 0),
                         'gaji_pokok_sat' => (string)($iT['gaji_pokok_sat'] ?? ''),
+                        'gaji_pokok_sma' => (float)($iT['gaji_pokok_sma'] ?? 0),
+                        'gaji_pokok_sma_vol' => (float)($iT['gaji_pokok_sma_vol'] ?? 0),
                         'tunjangan'  => (float)($iT['tunjangan'] ?? 0),
                         'tunjangan_vol'  => (float)($iT['tunjangan_vol'] ?? 0),
                         'tunjangan_sat'  => (string)($iT['tunjangan_sat'] ?? ''),

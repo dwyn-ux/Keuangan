@@ -313,7 +313,8 @@ function pdf_gaji_rincian(array $batch, array $peng, array $guru): string {
         $rows[] = ['t' => 'sep', 'label' => $label];
         $sub = 0.0;
         foreach ($isi as $it) {
-            $pk = $jml($it['gaji_pokok'] ?? 0, $it['gaji_pokok_vol'] ?? 0);
+            $pk = $jml($it['gaji_pokok'] ?? 0, $it['gaji_pokok_vol'] ?? 0)
+                + $jml($it['gaji_pokok_sma'] ?? 0, $it['gaji_pokok_sma_vol'] ?? 0);
             $tj = $jml($it['tunjangan'] ?? 0, $it['tunjangan_vol'] ?? 0);
             $in = (float)($it['insentif'] ?? 0);
             $pt = $jml($it['potongan'] ?? 0, $it['potongan_vol'] ?? 0);

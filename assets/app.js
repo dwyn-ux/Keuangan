@@ -3429,7 +3429,8 @@ function modalGuru(g) {
         <div class="table-wrap"><table class="gj-komp" id="gg-komp">
           <thead><tr><th>Komponen</th><th class="num">Volume</th><th class="num">Satuan (Rp)</th><th class="num">Jumlah</th></tr></thead>
           <tbody>
-            ${barisKomp('Gaji Pokok', 'gg-pokok', g ? g.gaji_pokok_vol : 0, g ? g.gaji_pokok : 0)}
+            ${barisKomp('Gaji Pokok SMP', 'gg-pokok', g ? g.gaji_pokok_vol : 0, g ? g.gaji_pokok : 0)}
+            ${barisKomp('Gaji Pokok SMA', 'gg-pokok-sma', g ? g.gaji_pokok_sma_vol : 0, g ? g.gaji_pokok_sma : 0)}
             ${barisKomp('Tunjangan', 'gg-tunj', g ? g.tunjangan_vol : 0, g ? g.tunjangan : 0)}
             ${barisKomp('Potongan', 'gg-pot', g ? g.potongan_vol : 0, g ? g.potongan : 0)}
           </tbody>
@@ -3453,7 +3454,7 @@ function modalGuru(g) {
 
   /* Jumlah otomatis = Volume × Satuan (harga per satuan) */
   const hitungJumlah = () => {
-    ['gg-pokok', 'gg-tunj', 'gg-pot'].forEach(id => {
+    ['gg-pokok', 'gg-pokok-sma', 'gg-tunj', 'gg-pot'].forEach(id => {
       const el = $('#' + id + '-jml');
       if (el) { el.value = fmt(jmlKomp(Number($('#' + id).value) || 0, Number($('#' + id + '-vol').value) || 0)); }
     });
@@ -3502,6 +3503,8 @@ function modalGuru(g) {
       gaji_pokok: Number($('#gg-pokok').value) || 0,
       gaji_pokok_vol: Number($('#gg-pokok-vol').value) || 0,
       gaji_pokok_sat: '',
+      gaji_pokok_sma: Number($('#gg-pokok-sma').value) || 0,
+      gaji_pokok_sma_vol: Number($('#gg-pokok-sma-vol').value) || 0,
       tunjangan: Number($('#gg-tunj').value) || 0,
       tunjangan_vol: Number($('#gg-tunj-vol').value) || 0,
       tunjangan_sat: '',
@@ -3616,17 +3619,18 @@ function modalBayar(opt) {
           <tr>
             <th rowspan="2" style="width:34px"><input type="checkbox" id="gj-cekall" checked></th>
             <th rowspan="2" class="num">NO</th><th rowspan="2">Nama</th><th rowspan="2">Jabatan</th>
-            ${thGrp('Pokok')}${thGrp('Tunjangan')}
+            ${thGrp('Pokok SMP')}${thGrp('Pokok SMA')}${thGrp('Tunjangan')}
             ${kolomIns.map(c => thGrp(c.nama)).join('')}
             ${thGrp('Potongan')}
             <th rowspan="2" class="num">Total</th>
           </tr>
-          <tr>${thSub}${thSub}${kolomIns.map(() => thSub).join('')}${thSub}</tr>
+          <tr>${thSub}${thSub}${thSub}${kolomIns.map(() => thSub).join('')}${thSub}</tr>
         </thead>
         <tbody>${aktif.map((g, i) => {
           const pf = prefillIns(g, kolomIds, namaToId);
           const sumIns = kolomIns.reduce((a, c) => a + jmlKomp(pf.n[c.k] || 0, pf.v[c.k] || 0), 0);
-          const total0 = jmlKomp(g.gaji_pokok, g.gaji_pokok_vol) + jmlKomp(g.tunjangan, g.tunjangan_vol) + sumIns - jmlKomp(g.potongan, g.potongan_vol);
+          const total0 = jmlKomp(g.gaji_pokok, g.gaji_pokok_vol) + jmlKomp(g.gaji_pokok_sma, g.gaji_pokok_sma_vol)
+            + jmlKomp(g.tunjangan, g.tunjangan_vol) + sumIns - jmlKomp(g.potongan, g.potongan_vol);
           return `
           <tr data-gid="${esc(g.id)}">
             <td><input type="checkbox" class="gj-cek" checked></td>
@@ -3634,13 +3638,14 @@ function modalBayar(opt) {
             <td><strong>${esc(g.nama)}</strong></td>
             <td class="muted">${esc(g.jabatan || '-')}</td>
             ${selKomp('gj-in', 'gaji_pokok', g.gaji_pokok, g.gaji_pokok_vol)}
+            ${selKomp('gj-in', 'gaji_pokok_sma', g.gaji_pokok_sma, g.gaji_pokok_sma_vol)}
             ${selKomp('gj-in', 'tunjangan', g.tunjangan, g.tunjangan_vol)}
             ${kolomIns.map(c => selIns(c.k, pf.n[c.k] || 0, pf.v[c.k] || 0)).join('')}
             ${selKomp('gj-in', 'potongan', g.potongan, g.potongan_vol)}
             <td class="num neg gj-rt">${fmt(total0)}</td>
           </tr>`; }).join('')}</tbody>
         <tfoot><tr style="background:#f8fafc">
-          <td colspan="${13 + kolomIns.length * 3}"><strong>Total terpilih — <span id="gj-terpilih">${aktif.length} orang</span></strong></td>
+          <td colspan="${16 + kolomIns.length * 3}"><strong>Total terpilih — <span id="gj-terpilih">${aktif.length} orang</span></strong></td>
           <td class="num"><strong id="gj-total">Rp 0</strong></td>
         </tr></tfoot>
       </table>
@@ -3665,7 +3670,8 @@ function modalBayar(opt) {
       Object.keys(iv).forEach(k => { ins += jmlKomp(iv[k] || 0, ivol[k] || 0); });
       let rt = 0;
       if (on) {
-        rt = jmlKomp(v.gaji_pokok, vol.gaji_pokok_vol) + jmlKomp(v.tunjangan, vol.tunjangan_vol) + ins - jmlKomp(v.potongan, vol.potongan_vol);
+        rt = jmlKomp(v.gaji_pokok, vol.gaji_pokok_vol) + jmlKomp(v.gaji_pokok_sma, vol.gaji_pokok_sma_vol)
+           + jmlKomp(v.tunjangan, vol.tunjangan_vol) + ins - jmlKomp(v.potongan, vol.potongan_vol);
         n++;
       }
       $('.gj-rt', tr).textContent = fmt(rt);
@@ -3697,6 +3703,10 @@ function modalBayar(opt) {
       $$('.gj-in, .gj-in-vol', tr).forEach(i => { fMap[i.dataset.f] = i; });
       const put = (k, v) => { if (fMap[k]) { fMap[k].value = Number(v) || 0; } };
       put('gaji_pokok', it.gaji_pokok);      put('gaji_pokok_vol', it.gaji_pokok_vol);
+      /* batch lama tanpa pokok SMA → biarkan nilai awal dari data guru */
+      if (it.gaji_pokok_sma !== undefined) {
+        put('gaji_pokok_sma', it.gaji_pokok_sma); put('gaji_pokok_sma_vol', it.gaji_pokok_sma_vol);
+      }
       put('tunjangan', it.tunjangan);        put('tunjangan_vol', it.tunjangan_vol);
       put('potongan', it.potongan);          put('potongan_vol', it.potongan_vol);
       /* rincian insentif per jenis → kolom yang sama (fallback nama bila jenis_id kosong) */
@@ -3990,7 +4000,10 @@ function slipHTML(b, it, elId) {
   const totalIns = (Array.isArray(it.insentif_rinci) && it.insentif_rinci.length)
     ? it.insentif_rinci.reduce((a, e) => a + jmlKomp(e.nominal, e.volume), 0)
     : (Number(it.insentif) || 0);
-  const rPokok = anak('Gaji Pokok', it.gaji_pokok, it.gaji_pokok_vol);
+  /* pokok SMP & SMA tampil terpisah; batch lama tanpa field SMA → 1 baris "Gaji Pokok" */
+  const adaSma = it.gaji_pokok_sma !== undefined && it.gaji_pokok_sma !== null;
+  const rPokok = anak(adaSma ? 'Gaji Pokok SMP' : 'Gaji Pokok', it.gaji_pokok, it.gaji_pokok_vol)
+    + anak('Gaji Pokok SMA', Number(it.gaji_pokok_sma) || 0, Number(it.gaji_pokok_sma_vol) || 0);
   const rTunj  = anak('Tunjangan', it.tunjangan, it.tunjangan_vol);
   const rPot   = anak('Potongan', it.potongan, it.potongan_vol);
 
@@ -4277,6 +4290,8 @@ function guruKeBaris(g) {
   if (String(g.jabatan || '').trim()) { c.jbt1n = String(g.jabatan).trim(); }
   if (Number(g.gaji_pokok) > 0) { c.psms = Number(g.gaji_pokok); }
   if (Number(g.gaji_pokok_vol) > 0) { c.psmv = Number(g.gaji_pokok_vol); }
+  if (Number(g.gaji_pokok_sma) > 0) { c.psas = Number(g.gaji_pokok_sma); }
+  if (Number(g.gaji_pokok_sma_vol) > 0) { c.psav = Number(g.gaji_pokok_sma_vol); }
   const tunj = jmlKomp(Number(g.tunjangan) || 0, Number(g.tunjangan_vol) || 0);
   if (tunj > 0) { c.jbt1j = tunj; }
   const pot = jmlKomp(Number(g.potongan) || 0, Number(g.potongan_vol) || 0);
@@ -4383,6 +4398,13 @@ function insPotong(ctx, teks, x, y, w) {
   ctx.fillText(s + '…', x, y);
 }
 
+/** zoom CSS halaman (html { zoom }) — 1 bila tidak ada zoom. Dipakai menerjemahkan
+ *  clientX/clientY (satuan visual) ke koordinat internal (satuan kanvas/CSS). */
+const cssZoom = () => {
+  const z = parseFloat(getComputedStyle(document.documentElement).zoom);
+  return Number.isFinite(z) && z > 0 ? z : 1;
+};
+
 function insBukaGrid(wrap, baris, onDirty, opt) {
   const o = opt || {};
   const leaves = Array.isArray(o.leaves) && o.leaves.length ? o.leaves : INS_LEAVES;
@@ -4412,19 +4434,43 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
   if (Array.isArray(wrap.__insOff)) { wrap.__insOff.forEach(a => wrap.removeEventListener(a[0], a[1], a[2])); }
   wrap.__insOff = [];
   const dengar = (ev, fn, opt) => { wrap.addEventListener(ev, fn, opt); wrap.__insOff.push([ev, fn, opt]); };
-  wrap.innerHTML = '<div class="ins-beku"><canvas></canvas></div><canvas class="ins-utama"></canvas><input class="ins-edit" autocomplete="off" spellcheck="false">';
+  wrap.innerHTML = '<div class="ins-kepala"><canvas></canvas></div><div class="ins-beku"><canvas></canvas></div><canvas class="ins-utama"></canvas><input class="ins-edit" autocomplete="off" spellcheck="false">';
   const cv = wrap.querySelector('.ins-utama');
+  const kep = wrap.querySelector('.ins-kepala');
+  const cvK = kep.querySelector('canvas');
   const beku = wrap.querySelector('.ins-beku');
   const cvB = beku.querySelector('canvas');
   if (freezeN <= 0) { beku.style.display = 'none'; }
   const inp = wrap.querySelector('.ins-edit');
   const ctx = cv.getContext('2d');
+  const ctxK = cvK.getContext('2d');
   const ctxB = cvB.getContext('2d');
 
   const tandai = () => { if (onDirty) { onDirty(); } };
   const maxR = () => data.length;
   function pastikan(r) {
     while (data.length <= r) { data.push({ nama: '', c: {} }); }
+  }
+
+  /** gambar 1 sel header pada konteks cc; x = posisi kiri sel (tanpa geser) */
+  function gambarSelHeader(cc, hd, x) {
+    const w = xOf[hd.c1] + leaves[hd.c1].w - xOf[hd.c0];
+    const y = hd.r0 * INS_H_HEAD, h = (hd.r1 - hd.r0 + 1) * INS_H_HEAD;
+    cc.fillStyle = (hd.lines[0] === 'No' || hd.lines[0] === 'Nama' || hd.lines[0] === 'Musrif/fah'
+      || (hd.r0 === 0 && hd.r1 === 3)) ? '#e8eef6' : '#f1f5f9';
+    if (hd.c0 >= pokokRange[0] && hd.c1 <= pokokRange[1]) { cc.fillStyle = '#eef2f8'; }
+    cc.fillRect(x, y, w, h);
+    cc.strokeStyle = '#94a3b8';
+    cc.lineWidth = 1;
+    cc.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    cc.fillStyle = '#0f172a';
+    cc.font = '600 9.5px Arial';
+    cc.textAlign = 'center';
+    cc.textBaseline = 'middle';
+    const cy = y + h / 2;
+    const lineH = INS_H_HEAD;
+    const startY = cy - (hd.lines.length - 1) * lineH / 2;
+    hd.lines.forEach((ln, i) => { cc.fillText(ln, x + w / 2, startY + i * lineH); });
   }
 
   /** gambar grid ke 1 konteks. batas = jumlah kolom yang digambar
@@ -4446,23 +4492,7 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
 
     head.forEach(hd => {
       if (hd.c1 >= batas) { return; }
-      const x = xOf[hd.c0], w = xOf[hd.c1] + leaves[hd.c1].w - x;
-      const y = hd.r0 * INS_H_HEAD, h = (hd.r1 - hd.r0 + 1) * INS_H_HEAD;
-      cc.fillStyle = (hd.lines[0] === 'No' || hd.lines[0] === 'Nama' || hd.lines[0] === 'Musrif/fah'
-        || (hd.r0 === 0 && hd.r1 === 3)) ? '#e8eef6' : '#f1f5f9';
-      if (hd.c0 >= pokokRange[0] && hd.c1 <= pokokRange[1]) { cc.fillStyle = '#eef2f8'; }
-      cc.fillRect(x, y, w, h);
-      cc.strokeStyle = '#94a3b8';
-      cc.lineWidth = 1;
-      cc.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-      cc.fillStyle = '#0f172a';
-      cc.font = '600 9.5px Arial';
-      cc.textAlign = 'center';
-      cc.textBaseline = 'middle';
-      const cy = y + h / 2;
-      const lineH = INS_H_HEAD;
-      const startY = cy - (hd.lines.length - 1) * lineH / 2;
-      hd.lines.forEach((ln, i) => { cc.fillText(ln, x + w / 2, startY + i * lineH); });
+      gambarSelHeader(cc, hd, xOf[hd.c0]);
     });
 
     for (let i = 0; i <= batas && i <= nC; i++) {
@@ -4543,10 +4573,83 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
     if (freezeN > 0) { gambarKe(ctxB, freezeW, freezeN); }
   }
 
+  /* strip HEADER menempel di tepi atas viewport (sticky top+left, tinggi 0 agar
+     tidak mendorong kanvas utama). Karena sticky left:0, kanvas selalu menempel
+     di x=0 layar → koordinat X kanvas = posisi layar: sel beku tetap di xOf-nya,
+     sel kolom biasa digeser kiri sebesar scrollLeft. Digambar ulang tiap gulir. */
+  let sKepala = -1;
+  function gambarKepala() {
+    const s = wrap.scrollLeft || 0;
+    sKepala = s;
+    const dpr = window.devicePixelRatio || 1;
+    const wPx = Math.round(totalW * dpr), hPx = Math.round(headH * dpr);
+    if (ctxK.canvas.width !== wPx || ctxK.canvas.height !== hPx) {
+      ctxK.canvas.width = wPx;
+      ctxK.canvas.height = hPx;
+    }
+    ctxK.canvas.style.width = totalW + 'px';
+    ctxK.canvas.style.height = headH + 'px';
+    ctxK.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctxK.fillStyle = '#ffffff';
+    ctxK.fillRect(0, 0, totalW, headH);
+    /* sel kolom biasa dulu (menggeser kiri mengikuti scrollLeft), lalu sel
+       beku di atasnya — bagian yang tumpang tindih tertutup strip beku */
+    head.forEach(hd => { if (hd.c1 < nC && hd.c0 >= freezeN) { gambarSelHeader(ctxK, hd, xOf[hd.c0] - s); } });
+    for (let i = freezeN + 1; i <= nC; i++) {
+      const x = (i < nC ? xOf[i] : totalW) - s;
+      ctxK.strokeStyle = '#cbd5e1';
+      ctxK.lineWidth = 1;
+      ctxK.beginPath();
+      ctxK.moveTo(x + 0.5, 0);
+      ctxK.lineTo(x + 0.5, headH);
+      ctxK.stroke();
+    }
+    head.forEach(hd => { if (hd.c1 < nC && hd.c0 < freezeN) { gambarSelHeader(ctxK, hd, xOf[hd.c0]); } });
+    for (let i = 0; i < freezeN; i++) {
+      ctxK.strokeStyle = '#cbd5e1';
+      ctxK.lineWidth = 1;
+      ctxK.beginPath();
+      ctxK.moveTo(xOf[i] + 0.5, 0);
+      ctxK.lineTo(xOf[i] + 0.5, headH);
+      ctxK.stroke();
+    }
+    /* batas kanan strip beku di kepala: garis tegas + bayangan halus (seperti overlay beku) */
+    if (freezeN > 0 && freezeN < nC) {
+      const g = ctxK.createLinearGradient(freezeW - 7, 0, freezeW, 0);
+      g.addColorStop(0, 'rgba(15,23,42,0)');
+      g.addColorStop(1, 'rgba(15,23,42,0.13)');
+      ctxK.fillStyle = g;
+      ctxK.fillRect(freezeW - 7, 0, 7, headH);
+      ctxK.fillStyle = '#94a3b8';
+      ctxK.fillRect(freezeW - 1.5, 0, 1.5, headH);
+    }
+    /* garis atas, kiri (tepi strip saat gulir) & kanan konten; garis pemisah
+       header–baris TIDAK digambar di sini (di luar tinggi kanvas) — kanvas
+       utama sudah menggambar di y=headH */
+    ctxK.strokeStyle = '#94a3b8';
+    ctxK.lineWidth = 1;
+    ctxK.beginPath();
+    ctxK.moveTo(0, 0.5);
+    ctxK.lineTo(totalW, 0.5);
+    ctxK.stroke();
+    ctxK.beginPath();
+    ctxK.moveTo(0, 0);
+    ctxK.lineTo(0, headH);
+    ctxK.stroke();
+    const xKanan = totalW - s - 0.5;
+    if (xKanan > 0) {
+      ctxK.beginPath();
+      ctxK.moveTo(xKanan, 0);
+      ctxK.lineTo(xKanan, headH);
+      ctxK.stroke();
+    }
+  }
+
   function gambar() {
     geserBeku();
     gambarKe(ctx, totalW, nC);
     gambarBeku();
+    gambarKepala();
   }
 
   /* konversi koordinat isi kanvas -> kolom, dengan memperhitungkan strip beku:
@@ -4569,8 +4672,11 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
   }
 
   dengar('scroll', function () {
-    if (freezeN <= 0) { return; }
     const s = wrap.scrollLeft || 0;
+    if (s !== sKepala) { gambarKepala(); }
+    /* baris yang sedang diedit jangan tersembunyi di balik strip header beku */
+    if (editing && wrap.scrollTop > editR * INS_H_ROW) { wrap.scrollTop = editR * INS_H_ROW; }
+    if (freezeN <= 0) { return; }
     if (s === sBeku) { return; }          // gulir vertikal saja — strip tidak berubah
     geserBeku();
     gambarBeku();
@@ -4607,6 +4713,11 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
     inp.focus();
     if (preset === undefined) { inp.select(); }
     inp.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    /* pastikan baris diedit tidak tergeser ke bawah strip header beku */
+    if (wrap.scrollTop > sel.r * INS_H_ROW) {
+      wrap.scrollTop = sel.r * INS_H_ROW;
+      posEdit();
+    }
   }
   function tutupEdit(simpan, refokus) {
     if (!editing) { return; }
@@ -4631,7 +4742,8 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
     gambar();
     const y = headH + sel.r * INS_H_ROW;
     const top = wrap.scrollTop, h = wrap.clientHeight;
-    if (y < top) { wrap.scrollTop = y; }
+    /* baris harus berada DI BAWAH strip header beku — jangan sampai tersembunyi */
+    if (y < top + headH) { wrap.scrollTop = Math.max(0, y - headH); }
     else if (y + INS_H_ROW > top + h) { wrap.scrollTop = y + INS_H_ROW - h; }
     /* kolom beku selalu terlihat di strip kiri — jangan digeser */
     if (sel.c >= freezeN) {
@@ -4646,8 +4758,12 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
     if (e.target === inp) { return; }            // biarkan kursor dipindah di dalam input yang sedang terbuka
     if (editing) { tutupEdit(true, false); }     // simpan dulu ke sel ASAL sebelum pindah seleksi
     const rect = cv.getBoundingClientRect();
-    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-    if (my < headH) {
+    /* clientX/Y satuan visual (ikut zoom halaman) —ubah dulu ke satuan internal kanvas */
+    const z = cssZoom();
+    const mx = (e.clientX - rect.left) / z, my = (e.clientY - rect.top) / z;
+    /* strip header menempel di layar: area terlihatnya selalu y konten [scrollTop, scrollTop+headH) */
+    const sT = wrap.scrollTop || 0;
+    if (my >= sT && my < sT + headH) {
       pilih(sel.r >= 0 ? sel.r : 0, kolomDariX(mx));
       wrap.focus();
       return;
@@ -5298,11 +5414,16 @@ async function pageGaji() {
       <div class="card-head"><h3>Daftar Slip Gaji (${b.items.length})</h3><span class="muted">klik <strong>Slip</strong> — cetak JPG, kirim WhatsApp atau salin link tanda tangan</span></div>
       <div class="table-wrap"><table>
         <thead><tr><th class="num">NO</th><th>Nama</th><th class="num">Pokok</th><th class="num">Tunjangan</th><th class="num">Insentif</th><th class="num">Potongan</th><th class="num">Total</th><th>Status</th><th class="tbl-aksi"></th></tr></thead>
-        <tbody>${b.items.map((it, i) => `
+        <tbody>${b.items.map((it, i) => {
+          const pSmp = jmlKomp(it.gaji_pokok, it.gaji_pokok_vol);
+          const pSma = jmlKomp(Number(it.gaji_pokok_sma) || 0, Number(it.gaji_pokok_sma_vol) || 0);
+          const tPokok = [['Pokok SMP', pSmp]].concat(pSma > 0 ? [['Pokok SMA', pSma]] : [])
+            .map(p => p[0] + ': ' + fmt(p[1])).join(' • ');
+          return `
           <tr>
             <td class="num muted">${i + 1}</td>
             <td><strong>${esc(it.nama)}</strong>${it.jabatan ? `<br><span class="muted" style="font-size:11.5px">${esc(it.jabatan)}</span>` : ''}</td>
-            <td class="num"${volTitle(it.gaji_pokok_vol, it.gaji_pokok)}>${fmt(jmlKomp(it.gaji_pokok, it.gaji_pokok_vol))}</td>
+            <td class="num" title="${esc(tPokok)}">${fmt(pSmp + pSma)}</td>
             <td class="num"${volTitle(it.tunjangan_vol, it.tunjangan)}>${fmt(jmlKomp(it.tunjangan, it.tunjangan_vol))}</td>
             <td class="num" ${(Array.isArray(it.insentif_rinci) && it.insentif_rinci.length) ? `title="${esc(it.insentif_rinci.map(e => (e.nama || 'Insentif') + ': ' + fmt(jmlKomp(e.nominal, e.volume)) + (Number(e.volume) > 0 ? ` (${volTeks(e.volume, e.nominal)})` : '')).join(' • '))}"` : ''}>${fmt(it.insentif)}</td>
             <td class="num"${volTitle(it.potongan_vol, it.potongan)}>${fmt(jmlKomp(it.potongan, it.potongan_vol))}</td>
@@ -5312,7 +5433,7 @@ async function pageGaji() {
               ${it.wa ? ' <span class="badge cash">📱 WA</span>' : ''}
             </td>
             <td class="nowrap tbl-aksi"><button class="btn btn-sm" data-gj-slip="${i}">🖨️ Slip</button></td>
-          </tr>`).join('')}</tbody>
+          </tr>`; }).join('')}</tbody>
         <tfoot><tr style="background:#f8fafc">
           <td colspan="6"><strong>Total ${b.items.length} orang</strong></td>
           <td class="num"><strong class="neg">${fmt(b.total)}</strong></td>
@@ -7905,7 +8026,9 @@ async function svgKePNG(url) {
 async function domJPG(elId, label) {
   const asli = document.getElementById(elId);
   if (!asli) { throw new Error(label + ' belum dipilih'); }
-  const W = Math.max(320, Math.round(asli.getBoundingClientRect().width));
+  /* offsetWidth/Height = satuan internal (tidak ikut zoom halaman) — getBoundingClientRect
+     menghasilkan satuan visual yang akan menyusut JPG sebesar zoom */
+  const W = Math.max(320, Math.round(asli.offsetWidth));
 
   const clone = asli.cloneNode(true);
   /* input → teks biasa supaya nilai ikut terekam */
@@ -7942,7 +8065,7 @@ async function domJPG(elId, label) {
   root.appendChild(clone);
   box.appendChild(root);
   document.body.appendChild(box);
-  const H = Math.max(40, Math.ceil(clone.getBoundingClientRect().height));
+  const H = Math.max(40, Math.ceil(clone.offsetHeight));
   box.remove();
 
   const isi = new XMLSerializer().serializeToString(clone);

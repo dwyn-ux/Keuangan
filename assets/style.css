@@ -23,6 +23,16 @@
   --shadow-lg: 0 10px 30px rgba(15, 23, 42, .12);
   --radius: 14px;
   --sidebar-w: 264px;
+  --vh: 100vh;
+}
+
+/* Tampilan layar di-zoom 67% (cetak tetap 100%). --vh mengompensasi zoom:
+   nilai 100vh tidak ikut dikecilkan zoom, sehingga tinggi berbasis vh harus
+   dibagi zoom agar visualnya seluas layar (dipakai bila cetak: media screen
+   tidak cocok → --vh kembali 100vh polos). */
+@media screen {
+  html { zoom: 0.67; }
+  :root { --vh: calc(100vh / 0.67); }
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -37,7 +47,7 @@ body {
 button, input, select, textarea { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 
-.app { display: flex; min-height: 100vh; }
+.app { display: flex; min-height: var(--vh); }
 
 /* ---------------- SIDEBAR ---------------- */
 .sidebar {
@@ -1070,7 +1080,7 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
    LAYAR LOGIN
    ========================================================= */
 .auth {
-  min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
+  min-height: var(--vh); display: grid; place-items: center; padding: 24px 16px;
   background: linear-gradient(160deg, var(--green-900) 0%, var(--green-800) 45%, #053d30 100%);
   position: relative; overflow: hidden;
 }
@@ -1122,7 +1132,7 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
    PORTAL WALI SANTRI
    ========================================================= */
 .wali {
-  min-height: 100vh; display: flex; flex-direction: column;
+  min-height: var(--vh); display: flex; flex-direction: column;
   background: var(--bg); padding-bottom: 74px;
 }
 .wali-top {
@@ -1274,7 +1284,7 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
   position: relative;
   overflow: auto;
   min-height: 240px;
-  max-height: calc(100vh - 330px);
+  max-height: calc(var(--vh) - 330px);
   background: #fff;
   border-top: 1px solid #e2e8f0;
   outline: none;
@@ -1293,6 +1303,18 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
   pointer-events: none;
 }
 .ins-beku canvas { position: absolute; left: 0; top: 0; }
+/* strip HEADER beku di tepi atas viewport — sticky tinggi 0 (tidak mendorong
+   kanvas utama), left:0 supaya ikut menempel saat gulir horizontal; kanvas
+   di dalamnya digambar/di-offset JS sesuai scrollLeft */
+.ins-kepala {
+  position: sticky;
+  top: 0;
+  left: 0;
+  height: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.ins-kepala canvas { position: absolute; top: 0; left: 0; }
 .ins-edit {
   position: absolute;
   z-index: 5;

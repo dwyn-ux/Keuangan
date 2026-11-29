@@ -6,7 +6,7 @@
 <title>Tanda Tangan Slip Gaji</title>
 <link rel="stylesheet" href="assets/style.css">
 <style>
-  body { background: #f1f5f9; min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; padding: 18px 12px 40px; }
+  body { background: #f1f5f9; min-height: var(--vh); display: flex; align-items: flex-start; justify-content: center; padding: 18px 12px 40px; }
   .slip-wrap { width: 100%; max-width: 680px; }
   .slip-card { background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 14px; overflow: hidden; box-shadow: 0 8px 26px rgba(15, 23, 42, .08); }
   .slip-head { padding: 16px 18px; border-bottom: 1px solid var(--border, #e2e8f0); display: flex; gap: 12px; align-items: center; }
@@ -251,7 +251,10 @@
       var totalIns = (Array.isArray(r.insentif_rinci) && r.insentif_rinci.length)
         ? r.insentif_rinci.reduce(function (a, e) { return a + jmlKomp(e.nominal, e.volume); }, 0)
         : (Number(r.insentif) || 0);
-      var rPokok = anak('Gaji Pokok', r.gaji_pokok, r.gaji_pokok_vol);
+      /* pokok SMP & SMA terpisah; data lama tanpa field SMA → 1 baris "Gaji Pokok" */
+      var adaSma = r.gaji_pokok_sma !== undefined && r.gaji_pokok_sma !== null;
+      var rPokok = anak(adaSma ? 'Gaji Pokok SMP' : 'Gaji Pokok', r.gaji_pokok, r.gaji_pokok_vol)
+        + anak('Gaji Pokok SMA', Number(r.gaji_pokok_sma) || 0, Number(r.gaji_pokok_sma_vol) || 0);
       var rTunj  = anak('Tunjangan', r.tunjangan, r.tunjangan_vol);
       var rPot   = anak('Potongan', r.potongan, r.potongan_vol);
       var hari = '';
