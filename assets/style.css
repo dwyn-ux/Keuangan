@@ -455,6 +455,9 @@ canvas.chart { width: 100%; display: block; }
 .tagihan-item .ti-periode { min-width: 98px; color: var(--muted); font-size: 12px; }
 .tagihan-item .ti-nama { flex: 1; }
 .tagihan-item .ti-nilai { font-weight: 700; white-space: nowrap; }
+/* tagihan dicicil di keranjang: sisa asli dicoret, nominal edit disorot */
+.tagihan-item.ti-cicil { background: #fefce8; border-color: #fde047; }
+.tagihan-item .ti-sisa { color: var(--muted); font-weight: 500; margin-right: 4px; }
 .tagihan-empty { padding: 16px; text-align: center; color: var(--muted); font-size: 12.5px; }
 .tagihan-next { padding: 8px 9px 2px; font-size: 11.5px; color: var(--muted); border-top: 1px dashed var(--border); margin-top: 4px; }
 .tagihan-item.ti-nanti { opacity: .62; cursor: default; }
@@ -482,6 +485,27 @@ canvas.chart { width: 100%; display: block; }
 }
 .ker-item .ker-label { flex: 1; }
 .ker-item .ker-nom { font-weight: 700; white-space: nowrap; color: var(--green-700); }
+/* nominal per tagihan bisa diedit (cicil / bayar sebagian dari sisa) */
+.ker-item .ker-nom-in {
+  width: 118px; padding: 3px 7px; font: inherit; font-weight: 700; font-size: 13px;
+  text-align: right; color: var(--green-700);
+  border: 1px dashed var(--green-500); border-radius: 7px; background: #fff;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield; appearance: textfield;
+}
+.ker-item .ker-nom-in::-webkit-outer-spin-button,
+.ker-item .ker-nom-in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.ker-item .ker-nom-in:focus {
+  outline: none; border-style: solid; border-color: var(--green-600);
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, .15);
+}
+.ker-item .ker-nom-in.diubah { background: #fef9c3; border-color: #ca8a04; color: #854d0e; }
+.ker-sisa {
+  font-size: 10.5px; font-weight: 600; color: var(--muted);
+  background: #f1f5f9; border-radius: 999px; padding: 1px 7px; margin-left: 5px;
+  white-space: nowrap;
+}
+.ker-item.ker-ubah { border-color: #fde047; background: #fefce8; }
 .ker-hapus {
   border: 1px solid var(--border); background: #fff; border-radius: 7px;
   width: 24px; height: 24px; line-height: 1; cursor: pointer; color: var(--muted);

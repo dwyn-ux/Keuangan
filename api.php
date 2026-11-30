@@ -1995,8 +1995,17 @@ if ($p === 'jurnal') {
                 if ($santriId !== '' && (string)$t['santri_id'] !== $santriId) { fail('Tagihan bukan milik santri yang dipilih'); }
                 $sisa = tagihan_sisa($db, $t);
                 if ($sisa <= 0) { fail('Tagihan sudah terbayar: ' . jurnal_label_full($db, ['tagihan_id' => $t['id']])); }
+                /* nominal bayar boleh diedit (cicil) — kosong = sisa penuh */
+                $bayar = $sisa;
+                if (is_array($it) && array_key_exists('nominal', $it) && $it['nominal'] !== '' && $it['nominal'] !== null) {
+                    $bayar = (float)$it['nominal'];
+                    if ($bayar <= 0) { fail('Nominal pembayaran harus > 0'); }
+                    if ($bayar > $sisa + 0.001) {
+                        fail('Nominal melebihi sisa tagihan (' . rupiah($sisa) . ')');
+                    }
+                }
                 foreach ($siap as $ada) { if ($ada['t']['id'] === $t['id']) { fail('Ada tagihan terpilih ganda'); } }
-                $siap[] = ['t' => $t, 'sisa' => $sisa];
+                $siap[] = ['t' => $t, 'sisa' => $sisa, 'bayar' => $bayar];
             }
             if (!$siap && !$kkSiap) { fail('Tidak ada tagihan atau setoran dipilih'); }
 
@@ -2007,8 +2016,9 @@ if ($p === 'jurnal') {
             $buat = [];
             $tot  = 0.0;
             foreach ($siap as $row) {
-                $t    = $row['t'];
-                $sisa = $row['sisa'];
+                $t     = $row['t'];
+                $sisa  = $row['sisa'];
+                $bayar = $row['bayar'];   // nominal dibayar (bisa kurang dari sisa → cicil)
                 $jn  = find_by_id($db['jenis_tagihan'], (string)($t['jenis_id'] ?? ''));
                 $akunItem = akun_dari_jenis_iuran($jn ? (string)$jn['nama'] : '', $db);
                 if ($akunItem === '') { $akunItem = $akun; }
@@ -2026,19 +2036,19 @@ if ($p === 'jurnal') {
                     'tagihan_jenis'   => '',
                     'tagihan_id'      => $t['id'],
                     'akun'            => $akunItem,
-                    'nominal'         => $sisa,
+                    'nominal'         => $bayar,
                     'keterangan'      => $ket,
                     'dibuat'          => date('c'),
                 ];
                 if ($buktiTransfer !== '') { $j['bukti_transfer'] = $buktiTransfer; }
                 $db['jurnal'][] = $j;
 
-                // tandai tagihan terbayar (terhubung ke jurnal ini)
+                // catat pembayaran (terhubung ke jurnal ini) — sisa tagihan menyusut, status bisa 'sebagian'
                 $db['pembayaran'][] = [
                     'id'         => uid($db, 'pembayaran'),
                     'tagihan_id' => $t['id'],
                     'tanggal'    => $tanggal,
-                    'jumlah'     => $sisa,
+                    'jumlah'     => $bayar,
                     'metode'     => $jt,
                     'petugas'    => '',
                     'keterangan' => $noBkm,
@@ -2050,7 +2060,7 @@ if ($p === 'jurnal') {
                     'tanggal'     => $tanggal,
                     'jenis'       => 'masuk',
                     'kategori_id' => $kat['id'],
-                    'jumlah'      => $sisa,
+                    'jumlah'      => $bayar,
                     'keterangan'  => $noBkm . ' • ' . $nama . ($label !== '' ? ' • ' . $label : ''),
                     'ref'         => $j['id'],
                     'ref_tipe'    => 'jurnal',
@@ -2059,7 +2069,7 @@ if ($p === 'jurnal') {
 
                 $j['label_tagihan'] = $label;
                 $buat[] = $j;
-                $tot   += $sisa;
+                $tot   += $bayar;
             }
 
             /* setoran kas khusus — jurnal masuk tanpa tagihan (menambah saldo kas khusus santri) */
