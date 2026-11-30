@@ -6057,7 +6057,7 @@ async function pageSuratTagihan() {
           <div class="st-kecil">Mengetahui</div>
           <div class="st-jab">Mudir Pondok Pesantren</div>
           <div class="st-nama-jab">${esc((set.nama_pesantren || '').replace(/^Pondok Pesantren\s*/i, ''))}</div>
-          <div class="st-ttd-ruang">${set.ttd_mudir ? `<img src="${esc(set.ttd_mudir)}" alt="TTD Mudir">` : ''}</div>
+          <div class="st-ttd-ruang st-ttd-cap">${set.cap ? `<img class="st-cap" src="${esc(set.cap)}" alt="Cap Pesantren">` : ''}${set.ttd_mudir ? `<img src="${esc(set.ttd_mudir)}" alt="TTD Mudir">` : ''}</div>
           <div class="st-nama">${esc(set.nama_mudir || '-')}</div>
         </div>
         <div class="surat-ttd-kanan">

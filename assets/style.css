@@ -1020,6 +1020,9 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
   margin: 4px 0;
 }
 .st-ttd-ruang img { max-height: 68px; max-width: 180px; object-fit: contain; }
+/* surat tagihan — foto cap di sebelah kiri tanda tangan Mudir */
+.st-ttd-cap { justify-content: center; gap: 14px; }
+.st-ttd-cap .st-cap { max-height: 76px; max-width: 110px; object-fit: contain; opacity: .95; }
 .st-nama { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .surat-empty { max-width: 820px; margin: 0 auto; }
 
@@ -1076,6 +1079,7 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
   .surat-tbl th, .surat-tbl td { padding: 5px 8px; }
   .surat-ttd { margin-top: 22px; }
   .st-ttd-ruang { height: 64px; }
+  .st-ttd-cap .st-cap { max-height: 66px; max-width: 96px; }
   .st-inline { border-bottom: none !important; background: transparent !important; }
 }
 
