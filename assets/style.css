@@ -914,7 +914,7 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
   font-size: 13.5px;
   line-height: 1.55;
 }
-.surat-kop { text-align: center; position: relative; padding-bottom: 14px; margin-bottom: 16px; }
+.surat-kop { display: flex; align-items: center; gap: 16px; text-align: center; position: relative; padding-bottom: 14px; margin-bottom: 16px; }
 .surat-kop::after {
   content: '';
   position: absolute;
@@ -926,7 +926,8 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 }
 .surat-kop-logo {
   width: 72px; height: 72px;
-  margin: 0 auto 8px;
+  margin: 0;
+  flex: none;
   border-radius: 50%;
   overflow: hidden;
   display: flex; align-items: center; justify-content: center;
@@ -937,6 +938,9 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
   font-family: 'Segoe UI', sans-serif;
 }
 .surat-kop-logo img { width: 100%; height: 100%; object-fit: cover; }
+/* penyeimbang kanan: teks kop tetap center halaman walau logo di kiri */
+.surat-kop-spasi { width: 72px; flex: none; }
+.surat-kop-txt { flex: 1; min-width: 0; }
 .surat-kop-txt h2 {
   font-size: 17px;
   font-weight: 700;

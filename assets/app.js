@@ -4018,6 +4018,7 @@ function slipHTML(b, it, elId) {
           <p>${set.alamat ? esc(set.alamat) : ''}</p>
           ${set.web || set.telp ? `<p>${[set.web, set.telp].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
         </div>
+        <div class="surat-kop-spasi" aria-hidden="true"></div>
       </header>
 
       <div class="bk-no">Nomor&nbsp;&nbsp;:&nbsp;&nbsp;<strong>${esc(b.no_bkk || '-')}</strong></div>
@@ -6007,6 +6008,7 @@ async function pageSuratTagihan() {
           <p>${set.alamat ? 'Sekretariat: ' + esc(set.alamat) : ''}</p>
           <p>${[set.web ? 'Web: ' + esc(set.web) : '', set.telp ? 'Telp/Hp: ' + esc(set.telp) : ''].filter(Boolean).join('. ')}</p>
         </div>
+        <div class="surat-kop-spasi" aria-hidden="true"></div>
       </header>
 
       <table class="surat-meta">
