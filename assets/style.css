@@ -29,9 +29,12 @@
 /* Tampilan layar di-zoom 67% (cetak tetap 100%). --vh mengompensasi zoom:
    nilai 100vh tidak ikut dikecilkan zoom, sehingga tinggi berbasis vh harus
    dibagi zoom agar visualnya seluas layar (dipakai bila cetak: media screen
-   tidak cocok → --vh kembali 100vh polos). */
+   tidak cocok → --vh kembali 100vh polos). Tanpa kompensasi, max-width .content
+   ikut mengecil 1280px→858px visual dan menyisakan area kosong di kanan jendela
+   lebar — karena itu di layar .content dilepas dari cap (lebar penuh). */
 @media screen {
   html { zoom: 0.67; }
+  html .content { max-width: none; }
   :root { --vh: calc(100vh / 0.67); }
 }
 
