@@ -33,7 +33,7 @@ function db_default(): array {
         'surat_terbit'  => [],     // riwayat nomor surat tagihan yang diterbitkan
         'pembagian'     => [],     // riwayat pembagian uang saku kumulatif (+ file PDF di data/pembagian/)
         'kreditur'      => [],     // daftar nama kreditur (pihak yang dipinjami): {id, nama, catatan, dibuat}
-        'guru'          => [],     // data guru & karyawan: {id, nama, jabatan, no_wa, gaji_pokok(+_vol,_sat) = pokok SMP, gaji_pokok_sma(+_vol) = pokok SMA (TERPISAH, tidak digabung), tunjangan(+_vol,_sat), insentif, insentif_rinci[{jenis_id,nama,nominal,volume,satuan}], potongan(+_vol,_sat), aktif, dibuat, ubah} — volume>0 → jumlah = volume×nominal
+        'guru'          => [],     // data guru & karyawan: {id, nama, jabatan, no_wa, gaji_pokok(+_vol,_sat) = pokok SMP, gaji_pokok_sma(+_vol) = pokok SMA (TERPISAH, tidak digabung), tunjangan(+_vol,_sat), insentif, insentif_rinci[{jenis_id,nama,nominal,volume,satuan}], potongan(+_vol,_sat), potongan_jenis (teks kolom "Jenis" — sinkron dua arah dg Rekap Insentif), aktif, dibuat, ubah} — volume>0 → jumlah = volume×nominal
         'gaji'          => [],     // batch pembayaran gaji per periode: {id, periode, tanggal, no_bkk, akun, sumber_dana, items[](snapshot komponen+vol/sat per guru), total, dibuat} + slip JPG di data/gaji/
         'jenis_insentif' => [],    // jenis insentif custom utk gaji: {id, nama, aktif, dibuat, ubah} — jadi kolom di form bayar & rincian slip
         'insentif_rekap' => [],    // rekap insentif bulanan (spreadsheet canvas tab Data Gaji): {id, periode 'YYYY-MM', baris[{nama, c{kolom_id: nilai}}], dibuat, ubah}

@@ -3410,10 +3410,11 @@ function modalGuru(g) {
     </div>`;
   const rAwal = (g && Array.isArray(g.insentif_rinci) && g.insentif_rinci.length) ? g.insentif_rinci
     : (g && Number(g.insentif) > 0 ? [{ jenis_id: '', nama: 'Insentif', nominal: Number(g.insentif), volume: 0, satuan: '' }] : [{ jenis_id: '', nama: '', nominal: 0, volume: 0, satuan: '' }]);
-  /* Sel Vol | Satuan (Rp) | Jumlah otomatis utk 1 komponen tetap */
-  const barisKomp = (label, id, vol, nom) => `
+  /* Sel Vol | Satuan (Rp) | Jumlah otomatis utk 1 komponen tetap — komponen
+     Potongan diberi input teks Jenis (sama persis kolom Jenis di Rekap Insentif) */
+  const barisKomp = (label, id, vol, nom, jenis) => `
     <tr>
-      <td><strong>${label}</strong></td>
+      <td><strong>${label}</strong>${jenis !== undefined ? `<input id="${id}-jenis" value="${esc(jenis || '')}" placeholder="Jenis (mis. Infaq Sosial)" autocomplete="off" style="width:100%;margin-top:2px;font-weight:400;font-size:12.5px">` : ''}</td>
       <td class="num"><input type="number" id="${id}-vol" min="0" step="0.5" value="${Number(vol) > 0 ? Number(vol) : ''}" placeholder="Vol" title="Volume — kosongkan bila satuan sudah jumlah total"></td>
       <td class="num"><input type="number" id="${id}" min="0" step="1000" value="${Number(nom) || 0}" placeholder="Rp" title="Satuan = harga per satuan (Rp)"></td>
       <td class="num"><input id="${id}-jml" readonly tabindex="-1" value="${fmt(jmlKomp(nom, vol))}" title="Jumlah otomatis = Volume × Satuan"></td>
@@ -3432,7 +3433,7 @@ function modalGuru(g) {
             ${barisKomp('Gaji Pokok SMP', 'gg-pokok', g ? g.gaji_pokok_vol : 0, g ? g.gaji_pokok : 0)}
             ${barisKomp('Gaji Pokok SMA', 'gg-pokok-sma', g ? g.gaji_pokok_sma_vol : 0, g ? g.gaji_pokok_sma : 0)}
             ${barisKomp('Tunjangan', 'gg-tunj', g ? g.tunjangan_vol : 0, g ? g.tunjangan : 0)}
-            ${barisKomp('Potongan', 'gg-pot', g ? g.potongan_vol : 0, g ? g.potongan : 0)}
+            ${barisKomp('Potongan', 'gg-pot', g ? g.potongan_vol : 0, g ? g.potongan : 0, g ? g.potongan_jenis : '')}
           </tbody>
         </table></div>
       </div>
@@ -3513,6 +3514,7 @@ function modalGuru(g) {
       potongan: Number($('#gg-pot').value) || 0,
       potongan_vol: Number($('#gg-pot-vol').value) || 0,
       potongan_sat: '',
+      potongan_jenis: ($('#gg-pot-jenis') ? $('#gg-pot-jenis').value.trim() : ''),
       aktif: $('#gg-aktif').checked
     };
     try {
@@ -4296,6 +4298,8 @@ function guruKeBaris(g) {
   if (tunj > 0) { c.jbt1j = tunj; }
   const pot = jmlKomp(Number(g.potongan) || 0, Number(g.potongan_vol) || 0);
   if (pot > 0) { c.potn = pot; }
+  const potJ = String(g.potongan_jenis || '').trim();
+  if (potJ) { c.potj = potJ; }
   const sisa = [];
   let slot = 0;
   const rinci = (Array.isArray(g.insentif_rinci) && g.insentif_rinci.length) ? g.insentif_rinci
