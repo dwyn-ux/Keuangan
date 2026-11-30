@@ -4290,6 +4290,7 @@ function guruKeBaris(g) {
   if (String(g.kelompok || '').trim()) { c.kelompok = String(g.kelompok).trim(); }
   c.aktif = g.aktif ? 'aktif' : 'nonaktif';
   if (String(g.jabatan || '').trim()) { c.jbt1n = String(g.jabatan).trim(); }
+  if (String(g.jabatan_2 || '').trim()) { c.jbt2n = String(g.jabatan_2).trim(); }
   if (Number(g.gaji_pokok) > 0) { c.psms = Number(g.gaji_pokok); }
   if (Number(g.gaji_pokok_vol) > 0) { c.psmv = Number(g.gaji_pokok_vol); }
   if (Number(g.gaji_pokok_sma) > 0) { c.psas = Number(g.gaji_pokok_sma); }
@@ -4304,6 +4305,7 @@ function guruKeBaris(g) {
   let slot = 0;
   const rinci = (Array.isArray(g.insentif_rinci) && g.insentif_rinci.length) ? g.insentif_rinci
     : (Number(g.insentif) > 0 ? [{ jenis_id: '', nama: 'Insentif', nominal: Number(g.insentif), volume: 0 }] : []);
+  const j2k = String(g.jabatan_2 || '').trim().toLowerCase();   /* nama Jabatan 2 — utk mencocokkan rinci */
   rinci.forEach(e => {
     if (!e) { return; }
     const namaJ = String(e.nama || '').trim();
@@ -4319,6 +4321,8 @@ function guruKeBaris(g) {
       return;
     }
     if (k === 'jabatan 2' && c.jbt2j === undefined) { c.jbt2j = total; return; }
+    /* rinci bernama persis Jabatan 2 (nama custom dari kolom jbt2n) → kolom Jabatan 2, bukan slot i1 */
+    if (j2k && k === j2k && c.jbt2j === undefined) { c.jbt2j = total; return; }
     const kol = GRU_RINCI_PETA[k];
     if (kol && c[kol] === undefined) { c[kol] = total; return; }
     if (slot < 4) {

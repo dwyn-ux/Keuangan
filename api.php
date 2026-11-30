@@ -2671,6 +2671,7 @@ function guru_bersih(array $g): array {
         'id'         => (string)($g['id'] ?? ''),
         'nama'       => trim((string)($g['nama'] ?? '')),
         'jabatan'    => trim((string)($g['jabatan'] ?? '')),
+        'jabatan_2'  => trim((string)($g['jabatan_2'] ?? '')),
         'kelompok'   => guru_kelompok($g['kelompok'] ?? ''),
         'no_wa'      => trim((string)($g['no_wa'] ?? '')),
         'gaji_pokok' => (float)($g['gaji_pokok'] ?? 0),
@@ -2839,6 +2840,7 @@ function baris_sync_guru(array &$db, array &$baris, bool $denganIdentitas): arra
                 'id'         => uid($db, 'guru'),
                 'nama'       => $nama,
                 'jabatan'    => $jabatan,
+                'jabatan_2'  => $teks($c, 'jbt2n'),
                 'kelompok'   => $denganIdentitas ? guru_kelompok($teks($c, 'kelompok')) : '',
                 'no_wa'      => $denganIdentitas ? $teks($c, 'nowa') : '',
                 'gaji_pokok' => $pokok,
@@ -2867,6 +2869,7 @@ function baris_sync_guru(array &$db, array &$baris, bool $denganIdentitas): arra
             $g = guru_bersih($db['guru'][$idx]);
             $g['nama'] = $nama;
             $g['jabatan'] = $jabatan;
+            $g['jabatan_2'] = $teks($c, 'jbt2n');
             $g['gaji_pokok'] = $pokok;
             $g['gaji_pokok_vol'] = $pokokVol;
             $g['gaji_pokok_sma'] = $pokokSma;
@@ -3301,20 +3304,22 @@ if ($p === 'guru') {
         }
         usort($list, function ($a, $b) { return strcasecmp((string)($a['nama'] ?? ''), (string)($b['nama'] ?? '')); });
 
-        /* Kolom Jenis potongan terisi OTOMATIS dari baris Rekap Insentif bila pada data guru masih
-           kosong (data lama / belum pernah Simpan Rekap sejak kolom Jenis ikut disinkronkan).
-           Pencocokan baris rekap → guru lewat id, lalu nama (huruf kecil). Periode terbaru diproses
-           lebih dulu: satu baris memutuskan seluruh kuncinya (id & nama) sekaligus, dan baris yang
-           salah satu kuncinya sudah diputuskan dilewati — baris periode terbaru dgn Jenis kosong
+        /* Kolom Jenis potongan & nama Jabatan 2 terisi OTOMATIS dari baris Rekap Insentif bila pada
+           data guru masih kosong (data lama / belum pernah Simpan Rekap sejak kolom itu ikut
+           disinkronkan). Pencocokan baris rekap → guru lewat id, lalu nama (huruf kecil) sbg
+           cadangan bila baris tanpa id (baris ketikan/manual). Periode terbaru diproses lebih dulu:
+           satu baris memutuskan seluruh kuncinya (id & nama) sekaligus untuk KEDUA kolom, dan baris
+           yang salah satu kuncinya sudah diputuskan dilewati — baris periode terbaru dgn kolom kosong
            dianggap sengaja dikosongkan sehingga TIDAK diisi ulang dari periode lama. */
-        $petaPotj = []; $sudahPotj = [];
+        $petaPotj = []; $petaJbt2 = []; $sudahPotj = [];
         $rekaps = isset($db['insentif_rekap']) && is_array($db['insentif_rekap']) ? $db['insentif_rekap'] : [];
         usort($rekaps, function ($a, $b) { return strcmp((string)($b['periode'] ?? ''), (string)($a['periode'] ?? '')); });
         foreach ($rekaps as $rX) {
             foreach ((is_array($rX['baris'] ?? null) ? $rX['baris'] : []) as $bX) {
                 if (!is_array($bX)) { continue; }
                 $cB = (isset($bX['c']) && is_array($bX['c'])) ? $bX['c'] : [];
-                $potj = trim((string)($cB['potj'] ?? ''));
+                $potj  = trim((string)($cB['potj'] ?? ''));
+                $jbt2n = trim((string)($cB['jbt2n'] ?? ''));
                 $kunci = [];
                 $idB = trim((string)($bX['id'] ?? ''));
                 $nmB = lower(trim((string)($bX['nama'] ?? '')));
@@ -3326,16 +3331,21 @@ if ($p === 'guru') {
                 if ($sudah) { continue; }
                 foreach ($kunci as $kX) {
                     $sudahPotj[$kX] = true;
-                    if ($potj !== '') { $petaPotj[$kX] = $potj; }
+                    if ($potj !== '')  { $petaPotj[$kX] = $potj; }
+                    if ($jbt2n !== '') { $petaJbt2[$kX] = $jbt2n; }
                 }
             }
         }
-        if ($petaPotj || $sudahPotj) {
+        if ($petaPotj || $petaJbt2 || $sudahPotj) {
             foreach ($list as $iG => $gX) {
-                if (trim((string)($gX['potongan_jenis'] ?? '')) !== '') { continue; }   /* yang sudah terisi tidak ditimpa */
                 $kG = 'i:' . trim((string)($gX['id'] ?? ''));
                 if (!isset($sudahPotj[$kG])) { $kG = 'n:' . lower(trim((string)($gX['nama'] ?? ''))); }
-                if (isset($petaPotj[$kG])) { $list[$iG]['potongan_jenis'] = $petaPotj[$kG]; }
+                if (trim((string)($gX['potongan_jenis'] ?? '')) === '' && isset($petaPotj[$kG])) {
+                    $list[$iG]['potongan_jenis'] = $petaPotj[$kG];
+                }
+                if (trim((string)($gX['jabatan_2'] ?? '')) === '' && isset($petaJbt2[$kG])) {
+                    $list[$iG]['jabatan_2'] = $petaJbt2[$kG];
+                }
             }
         }
 
@@ -3354,6 +3364,7 @@ if ($p === 'guru') {
             'id'         => uid($db, 'guru'),
             'nama'       => $nama,
             'jabatan'    => trim((string)($body['jabatan'] ?? '')),
+            'jabatan_2'  => trim((string)($body['jabatan_2'] ?? '')),
             'kelompok'   => guru_kelompok($body['kelompok'] ?? ''),
             'no_wa'      => trim((string)($body['no_wa'] ?? '')),
             'gaji_pokok' => gaji_angka($body['gaji_pokok'] ?? null),
@@ -3389,7 +3400,7 @@ if ($p === 'guru') {
             if ($nama === '') { fail('Nama guru/karyawan wajib diisi'); }
             $g['nama'] = $nama;
         }
-        foreach (['jabatan', 'no_wa', 'potongan_jenis'] as $kG) {
+        foreach (['jabatan', 'jabatan_2', 'no_wa', 'potongan_jenis'] as $kG) {
             if (array_key_exists($kG, $body)) { $g[$kG] = trim((string)$body[$kG]); }
         }
         if (array_key_exists('kelompok', $body)) { $g['kelompok'] = guru_kelompok($body['kelompok']); }
