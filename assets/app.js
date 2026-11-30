@@ -4428,6 +4428,8 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
 
   let data = Array.isArray(baris) ? baris : [];
   let sel = { r: -1, c: -1 };
+  let selAkhir = null;   // ujung rentang (null = sel tunggal) — diperluas via Shift+klik, seret-klik, Shift+panah
+  let seret = false;     // tombol utama ditahan → rentang mengikuti kursor
   let editing = false;
   let editR = -1, editC = -1;   // sel target saat editor terbuka — nilai disimpan ke sel ASAL, bukan ke sel yang diklik berikutnya
 
@@ -4481,7 +4483,7 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
    *  (nC = semua kolom untuk kanvas utama; freezeN = hanya kolom beku untuk overlay) */
   function gambarKe(cc, lebar, batas) {
     const dpr = window.devicePixelRatio || 1;
-    const nTampil = Math.max(data.length, sel.r + 1, 1);
+    const nTampil = Math.max(data.length, sel.r + 1, selAkhir ? selAkhir.r + 1 : 0, 1);
     const H = headH + nTampil * INS_H_ROW + 2;
     const wPx = Math.round(lebar * dpr), hPx = Math.round(H * dpr);
     if (cc.canvas.width !== wPx || cc.canvas.height !== hPx) {
@@ -4552,13 +4554,35 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
     cc.lineTo(lebar, headH + 0.5);
     cc.stroke();
 
-    if (sel.r >= 0 && sel.r < nTampil && sel.c >= 0 && sel.c < batas) {
-      const x = xOf[sel.c], y = headH + sel.r * INS_H_ROW;
-      cc.fillStyle = 'rgba(37,99,235,0.12)';
-      cc.fillRect(x, y, leaves[sel.c].w, INS_H_ROW);
-      cc.strokeStyle = '#2563eb';
-      cc.lineWidth = 2;
-      cc.strokeRect(x + 1, y + 1, leaves[sel.c].w - 2, INS_H_ROW - 2);
+    /* seleksi: rentang (biru muda + garis) & sel aktif (border tegas). Digambar di
+       kanvas utama & overlay beku — bagian di luar lebar kanvas dipotong ([0,lebar]) */
+    const R = rentang();
+    if (R) {
+      const y0 = headH + R.r0 * INS_H_ROW, y1 = headH + (R.r1 + 1) * INS_H_ROW;
+      const xA = xOf[R.c0], xB = xOf[R.c1] + leaves[R.c1].w;
+      const fx0 = Math.max(0, Math.min(xA, lebar)), fx1 = Math.max(0, Math.min(xB, lebar));
+      const tunggal = (R.r0 === R.r1 && R.c0 === R.c1);
+      if (fx1 > fx0 + 2 && y1 > y0 + 2) {
+        if (!tunggal) {
+          cc.fillStyle = 'rgba(37,99,235,0.10)';
+          cc.fillRect(fx0, y0, fx1 - fx0, y1 - y0);
+          cc.strokeStyle = '#2563eb';
+          cc.lineWidth = 2;
+          cc.strokeRect(fx0 + 1, y0 + 1, fx1 - fx0 - 2, y1 - y0 - 2);
+        }
+        if (sel.c < batas && sel.r >= 0 && sel.r < nTampil) {
+          const xs = xOf[sel.c], ys = headH + sel.r * INS_H_ROW;
+          if (xs >= 0 && xs + leaves[sel.c].w <= lebar) {
+            if (tunggal) {
+              cc.fillStyle = 'rgba(37,99,235,0.12)';
+              cc.fillRect(xs, ys, leaves[sel.c].w, INS_H_ROW);
+            }
+            cc.strokeStyle = '#2563eb';
+            cc.lineWidth = 2;
+            cc.strokeRect(xs + 1, ys + 1, leaves[sel.c].w - 2, INS_H_ROW - 2);
+          }
+        }
+      }
     }
 
     /* batas kanan kolom beku (hanya overlay): garis tegas + bayangan halus */
@@ -4741,25 +4765,45 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
     if (refokus !== false) { wrap.focus(); }
     gambar();
   }
-  function pilih(r, c) {
-    sel = { r: Math.max(0, Math.min(r, maxR())), c: Math.max(0, Math.min(c, nC - 1)) };
-    gambar();
-    const y = headH + sel.r * INS_H_ROW;
+  /** rentang sel aktif (normalisasi anchor ↔ ujung) — null bila belum ada pilihan */
+  function rentang() {
+    if (sel.r < 0 || sel.c < 0) { return null; }
+    if (!selAkhir) { return { r0: sel.r, c0: sel.c, r1: sel.r, c1: sel.c }; }
+    return {
+      r0: Math.min(sel.r, selAkhir.r), r1: Math.max(sel.r, selAkhir.r),
+      c0: Math.min(sel.c, selAkhir.c), c1: Math.max(sel.c, selAkhir.c)
+    };
+  }
+  /** gulir agar sel (r,c) terlihat: di bawah strip header beku & setelah kolom beku */
+  function tampilkan(r, c) {
+    const y = headH + r * INS_H_ROW;
     const top = wrap.scrollTop, h = wrap.clientHeight;
     /* baris harus berada DI BAWAH strip header beku — jangan sampai tersembunyi */
     if (y < top + headH) { wrap.scrollTop = Math.max(0, y - headH); }
     else if (y + INS_H_ROW > top + h) { wrap.scrollTop = y + INS_H_ROW - h; }
     /* kolom beku selalu terlihat di strip kiri — jangan digeser */
-    if (sel.c >= freezeN) {
-      const x = xOf[sel.c];
+    if (c >= freezeN) {
+      const x = xOf[c];
       const kiri = wrap.scrollLeft + freezeW;   // area terlihat utk kolom biasa mulai setelah strip beku
       if (x < kiri) { wrap.scrollLeft = Math.max(0, x - freezeW); }
-      else if (x + leaves[sel.c].w > wrap.scrollLeft + wrap.clientWidth) { wrap.scrollLeft = x + leaves[sel.c].w - wrap.clientWidth; }
+      else if (x + leaves[c].w > wrap.scrollLeft + wrap.clientWidth) { wrap.scrollLeft = x + leaves[c].w - wrap.clientWidth; }
     }
+  }
+  function pilih(r, c) {
+    sel = { r: Math.max(0, Math.min(r, maxR())), c: Math.max(0, Math.min(c, nC - 1)) };
+    selAkhir = null;
+    gambar();
+    tampilkan(sel.r, sel.c);
+  }
+  /** perluas rentang dari sel (anchor) ke (r,c) — dipakai Shift+klik & Shift+panah */
+  function pilihRentang(r, c) {
+    selAkhir = { r: Math.max(0, Math.min(r, maxR())), c: Math.max(0, Math.min(c, nC - 1)) };
+    gambar();
   }
 
   dengar('mousedown', e => {
     if (e.target === inp) { return; }            // biarkan kursor dipindah di dalam input yang sedang terbuka
+    if (e.button) { return; }                    // hanya tombol utama — tengah/kanan tak menandai sel
     if (editing) { tutupEdit(true, false); }     // simpan dulu ke sel ASAL sebelum pindah seleksi
     const rect = cv.getBoundingClientRect();
     /* clientX/Y satuan visual (ikut zoom halaman) —ubah dulu ke satuan internal kanvas */
@@ -4773,12 +4817,53 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
       return;
     }
     const r = Math.floor((my - headH) / INS_H_ROW);
-    pilih(r, kolomDariX(mx));
+    const c = kolomDariX(mx);
+    if (e.shiftKey && sel.r >= 0) { pilihRentang(r, c); }   // Shift+klik: perluas dari anchor
+    else { pilih(r, c); }
+    seret = true;
     wrap.focus();
   });
+  /* seret-klik: rentang diperluas mengikuti kursor (dibatasi baris data) */
+  dengar('mousemove', e => {
+    if (!seret || editing || sel.r < 0) { return; }
+    const rect = cv.getBoundingClientRect();
+    const z = cssZoom();
+    const mx = (e.clientX - rect.left) / z, my = (e.clientY - rect.top) / z;
+    if (my < (wrap.scrollTop || 0) + headH) { return; }        // di area header — tahan dulu
+    let r = Math.floor((my - headH) / INS_H_ROW);
+    r = Math.max(0, Math.min(r, Math.max(data.length - 1, 0)));
+    const c = kolomDariX(mx);
+    const end = selAkhir || sel;
+    if (end.r === r && end.c === c) { return; }
+    selAkhir = { r, c };
+    gambar();
+  });
+  dengar('mouseup', () => { seret = false; });
+  dengar('mouseleave', () => { seret = false; });
   dengar('dblclick', e => { if (e.target === inp) { return; } mulaiEdit(); });
   dengar('keydown', e => {
     if (e.target === inp) { return; }
+    /* salin rentang (Ctrl/Cmd+C) — TSV siap ditempel ke Excel */
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C')) { e.preventDefault(); salinRentang(); return; }
+    /* Shift + panah/Home/End/PgUp/PgDn = perluas rentang dari sel awal (anchor) */
+    if (e.shiftKey && ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft', 'Home', 'End', 'PageDown', 'PageUp'].indexOf(e.key) >= 0) {
+      e.preventDefault();
+      if (sel.r < 0) { pilih(0, 0); return; }
+      const end = selAkhir || sel;
+      let r = end.r, c = end.c;
+      if (e.key === 'ArrowDown') { r++; }
+      else if (e.key === 'ArrowUp') { r--; }
+      else if (e.key === 'ArrowRight') { c++; }
+      else if (e.key === 'ArrowLeft') { c--; }
+      else if (e.key === 'Home') { c = 0; }
+      else if (e.key === 'End') { c = nC - 1; }
+      else if (e.key === 'PageDown') { r += 10; }
+      else { r -= 10; }
+      pilihRentang(r, c);
+      tampilkan(selAkhir.r, selAkhir.c);
+      return;
+    }
+    if (e.key === 'Escape' && selAkhir) { e.preventDefault(); selAkhir = null; gambar(); return; }
     if (e.key === 'ArrowDown') { e.preventDefault(); pilih(sel.r + 1, sel.c); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); pilih(sel.r - 1, sel.c); return; }
     if (e.key === 'ArrowRight') { e.preventDefault(); pilih(sel.r, sel.c + 1); return; }
@@ -4799,19 +4884,25 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
     }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
-      if (sel.r < 0 || sel.r >= data.length) { return; }
-      const leaf = leaves[sel.c];
-      if (leaf.t === 'no' || leaf.t === 'calc') { return; }
-      const b = data[sel.r];
-      if (b.c) { delete b.c[leaf.id]; }
-      if (leaf.id === 'nama') { b.nama = ''; }
-      tandai();
-      gambar();
+      const R = rentang();
+      if (!R || R.r0 >= data.length) { return; }
+      let ada = false;
+      for (let r = R.r0; r <= R.r1 && r < data.length; r++) {
+        const b = data[r];
+        for (let c = R.c0; c <= R.c1; c++) {
+          const leaf = leaves[c];
+          if (leaf.t === 'no' || leaf.t === 'calc') { continue; }
+          if (b.c && b.c[leaf.id] !== undefined) { delete b.c[leaf.id]; ada = true; }
+          if (leaf.id === 'nama' && b.nama) { b.nama = ''; ada = true; }
+        }
+      }
+      if (ada) { tandai(); gambar(); }
       return;
     }
     if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
       if (sel.r < 0) { pilih(0, 0); }
       e.preventDefault();
+      selAkhir = null;               // mengetik = fokus 1 sel — rentang runtuh dulu
       mulaiEdit(e.key);
     }
   });
@@ -4830,12 +4921,109 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
   });
   inp.addEventListener('blur', () => { tutupEdit(true, false); });
 
+  /* ---- salin & tempel rentang (Ctrl+C / Ctrl+V, TSV siap Excel) ---- */
+  /** teks sel utk disalin: angka mentah (1000, bukan 1.000) agar Excel anggap bilangan */
+  function teksSalin(leaf, b, r) {
+    if (leaf.t === 'no') { return String(r + 1); }
+    if (leaf.t === 'calc') { const n = b ? insHitung(b, leaf.id) : 0; return n ? String(Math.round(n * 100) / 100) : ''; }
+    if (leaf.t === 'num') { const n = b ? insNum(b, leaf.id) : 0; return n ? String(n) : ''; }
+    if (leaf.id === 'nama' && b && String(b.nama || '') !== '') { return String(b.nama); }
+    const v = (b && b.c) ? b.c[leaf.id] : undefined;
+    return (v !== undefined && v !== null) ? String(v) : '';
+  }
+  async function salinRentang() {
+    const R = rentang();
+    if (!R) { toast('Tidak ada sel yang ditandai — klik atau seret dulu', 'error'); return false; }
+    const barisT = [];
+    for (let r = R.r0; r <= R.r1; r++) {
+      const cells = [];
+      for (let c = R.c0; c <= R.c1; c++) {
+        cells.push(teksSalin(leaves[c], r < data.length ? data[r] : null, r).replace(/[\t\r\n]+/g, ' '));
+      }
+      barisT.push(cells.join('\t'));
+    }
+    const tsv = barisT.join('\n');
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(tsv); ok = true; }
+    } catch (err) { ok = false; }
+    if (!ok) {
+      /* cadangan browser lama / izin clipboard ditolak */
+      const ta = document.createElement('textarea');
+      ta.value = tsv;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand('copy'); } catch (err2) { ok = false; }
+      document.body.removeChild(ta);
+    }
+    const n = (R.r1 - R.r0 + 1) * (R.c1 - R.c0 + 1);
+    toast(ok ? n + ' sel disalin — tempel dgn Ctrl+V (Excel dsb.)' : 'Gagal menyalin ke papan klip', ok ? '' : 'error');
+    return ok;
+  }
+  /** tempel TSV (baris \n, kolom \t) mulai dari sel aktif — kolom no/calc dilompati
+   *  (hasil hitung), baris bertambah bila melebihi data */
+  function tempelTsv(teks) {
+    if (!teks) { return 0; }
+    if (sel.r < 0) { pilih(0, 0); }
+    const R = rentang();
+    if (!R) { return 0; }
+    const bts = String(teks).replace(/\r\n?/g, '\n').split('\n');
+    while (bts.length && bts[bts.length - 1] === '') { bts.pop(); }
+    if (!bts.length) { return 0; }
+    let n = 0, kolomMaks = 0;
+    bts.forEach((line, i) => {
+      const r = R.r0 + i;
+      const cells = line.split('\t');
+      kolomMaks = Math.max(kolomMaks, cells.length);
+      cells.forEach((val, j) => {
+        const c = R.c0 + j;
+        if (c >= nC || r < 0) { return; }
+        const leaf = leaves[c];
+        if (leaf.t === 'no' || leaf.t === 'calc') { return; }
+        pastikan(r);
+        const b = data[r];
+        if (!b.c) { b.c = {}; }
+        const v = insParse(val, leaf.t);
+        if (v === null || v === '') { if (b.c[leaf.id] !== undefined) { delete b.c[leaf.id]; } }
+        else { b.c[leaf.id] = v; }
+        if (leaf.id === 'nama') { b.nama = (v === null || v === '') ? '' : String(v); }
+        n++;
+      });
+    });
+    if (n) {
+      selAkhir = {
+        r: Math.min(R.r0 + bts.length - 1, Math.max(data.length - 1, 0)),
+        c: Math.min(R.c0 + kolomMaks - 1, nC - 1)
+      };
+      tandai();
+      gambar();
+      tampilkan(selAkhir.r, selAkhir.c);
+      toast(n + ' sel ditempel');
+    }
+    return n;
+  }
+  dengar('paste', e => {
+    if (e.target === inp) { return; }             // biarkan input editor menempel normal
+    const cd = e.clipboardData || window.clipboardData;
+    const t = cd ? cd.getData('text/plain') : '';
+    if (!t) { return; }
+    e.preventDefault();
+    tempelTsv(t);
+  });
+
   gambar();
 
-  return {
+  const api = {
     data: () => data,
     redraw: gambar,
     sel: () => sel,
+    rentang: rentang,
+    pilih: (r, c) => { pilih(r, c); },
+    perpanjang: (r, c) => { pilihRentang(r, c); },
+    salin: salinRentang,
+    tempel: tempelTsv,
     fokus: () => wrap.focus(),
     tambahBaris() {
       data.push({ nama: '', c: {} });
@@ -4849,6 +5037,7 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
       /* ganti seluruh baris (dipakai import Excel) — menandai kotor lalu render ulang */
       data = Array.isArray(baris) ? baris : [];
       sel = { r: data.length ? 0 : -1, c: 1 };
+      selAkhir = null;
       tandai();
       gambar();
       if (data.length) { pilih(0, 1); }
@@ -4858,6 +5047,7 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
       if (sel.r < 0 || sel.r >= data.length) { return false; }
       data.splice(sel.r, 1);
       sel = { r: Math.min(sel.r, Math.max(data.length - 1, 0)), c: sel.c };
+      selAkhir = null;
       tandai();
       gambar();
       return true;
@@ -4884,6 +5074,8 @@ function insBukaGrid(wrap, baris, onDirty, opt) {
       return { n, lewat };
     }
   };
+  wrap.__grid = api;   // akses instan dari elemen wrap (mis. tes & pemakaian luar)
+  return api;
 }
 
 /** Cetak grid spreadsheet (rekap insentif / data guru) — F4 landscape margin 0,3 cm */
@@ -5547,7 +5739,7 @@ async function pageGaji() {
   const cardGuru = `
     <div class="card no-print">
       <div class="card-head"><h3>👥 Data Guru & Karyawan (${fKel ? tampil.length + ' dari ' + semuaGuru.length : semuaGuru.length})</h3>
-        <span class="muted">kanvas 48 kolom (No WA, Kelompok, Status + 45 kolom komponen gaji) — terisi otomatis saat Rekap disimpan; klik sel lalu ketik untuk mengedit, lalu <strong>💾 Simpan</strong> (nama baru = tambah guru)</span></div>
+        <span class="muted">kanvas 48 kolom (No WA, Kelompok, Status + 45 kolom komponen gaji) — terisi otomatis saat Rekap disimpan; klik sel lalu ketik untuk mengedit (Ctrl+C/V salin–tempel rentang), lalu <strong>💾 Simpan</strong> (nama baru = tambah guru)</span></div>
       ${submenuKel}
       <div class="card-pad flex" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
         <div class="field grow" style="min-width:200px"><label>Cari</label><input id="gj-cari" value="${esc(f.q)}" placeholder="nama / jabatan / no. WA" autocomplete="off"></div>
@@ -5568,7 +5760,7 @@ async function pageGaji() {
   const cardRekap = `
     <div class="card no-print">
       <div class="card-head"><h3>📋 Rekap Insentif Bulanan</h3>
-        <span class="muted">spreadsheet 45 kolom sesuai format PDF — import Excel / isi dari data guru, klik sel lalu ketik untuk mengedit (Tab/Enter pindah, Esc batal), sel abu-abu = hasil hitung otomatis; saat <strong>💾 Simpan</strong> data otomatis tersinkron ke Data Guru &amp; nama rincian jadi master Jenis Insentif</span></div>
+        <span class="muted">spreadsheet 45 kolom sesuai format PDF — import Excel / isi dari data guru, klik sel lalu ketik untuk mengedit (Tab/Enter pindah, Esc batal), sel abu-abu = hasil hitung otomatis; tandai rentang dgn seret / Shift+klik / Shift+panah → <strong>Ctrl+C</strong> salin, <strong>Ctrl+V</strong> tempel (Excel), <strong>Del</strong> hapus rentang; saat <strong>💾 Simpan</strong> data otomatis tersinkron ke Data Guru &amp; nama rincian jadi master Jenis Insentif</span></div>
       <div class="card-pad flex" style="gap:8px;flex-wrap:wrap;align-items:flex-end">
         <div class="field" style="min-width:150px"><label>Periode</label>
           <input type="month" id="gj-ins-periode" value="${esc(f.insPeriode || '')}"></div>
