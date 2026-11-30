@@ -3300,6 +3300,45 @@ if ($p === 'guru') {
             }));
         }
         usort($list, function ($a, $b) { return strcasecmp((string)($a['nama'] ?? ''), (string)($b['nama'] ?? '')); });
+
+        /* Kolom Jenis potongan terisi OTOMATIS dari baris Rekap Insentif bila pada data guru masih
+           kosong (data lama / belum pernah Simpan Rekap sejak kolom Jenis ikut disinkronkan).
+           Pencocokan baris rekap → guru lewat id, lalu nama (huruf kecil). Periode terbaru diproses
+           lebih dulu: satu baris memutuskan seluruh kuncinya (id & nama) sekaligus, dan baris yang
+           salah satu kuncinya sudah diputuskan dilewati — baris periode terbaru dgn Jenis kosong
+           dianggap sengaja dikosongkan sehingga TIDAK diisi ulang dari periode lama. */
+        $petaPotj = []; $sudahPotj = [];
+        $rekaps = isset($db['insentif_rekap']) && is_array($db['insentif_rekap']) ? $db['insentif_rekap'] : [];
+        usort($rekaps, function ($a, $b) { return strcmp((string)($b['periode'] ?? ''), (string)($a['periode'] ?? '')); });
+        foreach ($rekaps as $rX) {
+            foreach ((is_array($rX['baris'] ?? null) ? $rX['baris'] : []) as $bX) {
+                if (!is_array($bX)) { continue; }
+                $cB = (isset($bX['c']) && is_array($bX['c'])) ? $bX['c'] : [];
+                $potj = trim((string)($cB['potj'] ?? ''));
+                $kunci = [];
+                $idB = trim((string)($bX['id'] ?? ''));
+                $nmB = lower(trim((string)($bX['nama'] ?? '')));
+                if ($idB !== '') { $kunci[] = 'i:' . $idB; }
+                if ($nmB !== '') { $kunci[] = 'n:' . $nmB; }
+                if (!$kunci) { continue; }
+                $sudah = false;
+                foreach ($kunci as $kX) { if (isset($sudahPotj[$kX])) { $sudah = true; break; } }
+                if ($sudah) { continue; }
+                foreach ($kunci as $kX) {
+                    $sudahPotj[$kX] = true;
+                    if ($potj !== '') { $petaPotj[$kX] = $potj; }
+                }
+            }
+        }
+        if ($petaPotj || $sudahPotj) {
+            foreach ($list as $iG => $gX) {
+                if (trim((string)($gX['potongan_jenis'] ?? '')) !== '') { continue; }   /* yang sudah terisi tidak ditimpa */
+                $kG = 'i:' . trim((string)($gX['id'] ?? ''));
+                if (!isset($sudahPotj[$kG])) { $kG = 'n:' . lower(trim((string)($gX['nama'] ?? ''))); }
+                if (isset($petaPotj[$kG])) { $list[$iG]['potongan_jenis'] = $petaPotj[$kG]; }
+            }
+        }
+
         $outG = [];
         foreach ($list as $g) { $outG[] = guru_bersih($g); }
         out(['list' => $outG, 'jumlah' => count($outG)]);
