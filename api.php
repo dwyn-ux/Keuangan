@@ -4678,26 +4678,32 @@ if ($p === 'kreditur') {
 /* =========================================================
  * SALDO BANK & CASH — kartu saldo per kanal + tarik tunai bank → cash
  * GET    p=saldo-bank                                  → banks[](+awal), cash, total,
- *                                                        saldo_awal_bank{}, carry, riwayat[]
- * POST   p=saldo-bank&act=saldo-awal {BRI,BSI,BPD}     → simpan saldo awal tiap bank (nambah total)
+ *                                                        saldo_awal_bank{}, saldo_awal_cash,
+ *                                                        saldo_awal_kas_tunai, carry, riwayat[]
+ * POST   p=saldo-bank&act=saldo-awal {BRI,BSI,BPD,CAS?} → simpan saldo awal bank (nambah total)
+ *                                                        & kas tunai (pengaturan.saldo_awal)
  * POST   p=saldo-bank&act=tarik-tunai {bank,tanggal,nominal,keterangan}
  * DELETE p=saldo-bank&id=TRK-00001                     → batalkan tarik tunai
  * ========================================================= */
 if ($p === 'saldo-bank') {
     if ($method === 'GET') {
-        $s = saldo_bank_cash($db);
-        $awal = saldo_awal_bank($db);
+        $s  = saldo_bank_cash($db);
+        $aw = saldo_awal_bank_efektif($db);
         $banks = [];
         foreach (daftar_bank() as $kode) {
-            $banks[] = ['kode' => $kode, 'nama' => 'Bank ' . $kode, 'saldo' => $s[$kode], 'awal' => $awal[$kode]];
+            $banks[] = ['kode' => $kode, 'nama' => 'Bank ' . $kode, 'saldo' => $s[$kode], 'awal' => $aw[$kode]];
         }
         out([
             'banks'   => $banks,
             'cash'    => $s['Cas'],
             'total'   => $s['total'],
             'riwayat' => array_reverse($db['tarik_tunai'] ?? []),
-            'saldo_awal_bank' => $awal,
-            /* true → tahun > 2026, saldo awal bank otomatis dari saldo akhir tahun sebelumnya */
+            'saldo_awal_bank' => $aw,
+            /* saldo awal kartu Saldo CASH = kas tunai + saldo awal akun + saldo awal kas khusus */
+            'saldo_awal_cash'   => saldo_awal_cash($db),
+            /* nilai kas tunai saja — pra-isi field modal (pengaturan.saldo_awal) */
+            'saldo_awal_kas_tunai' => (float)($db['pengaturan']['saldo_awal'] ?? 0),
+            /* true → tahun > 2026, saldo awal bank/kas otomatis dari saldo akhir tahun sebelumnya */
             'carry'   => isset($db['saldo_awal_tahun']) && is_array($db['saldo_awal_tahun']),
         ]);
     }
@@ -4712,14 +4718,23 @@ if ($p === 'saldo-bank') {
             $simpan[$kode] = (float)$raw;
         }
         $db['pengaturan']['saldo_awal_bank'] = $simpan;
+        if (array_key_exists('CAS', $body)) {
+            $raw = $body['CAS'];
+            if ($raw === '' || $raw === null) { $db['pengaturan']['saldo_awal'] = 0.0; }
+            elseif (!is_numeric($raw)) { fail('Saldo awal kas tunai harus angka'); }
+            else { $db['pengaturan']['saldo_awal'] = (float)$raw; }
+        }
         db_save($db);
         $s = saldo_bank_cash($db);
+        $aw = saldo_awal_bank_efektif($db);
         out([
             'ok'              => true,
-            'saldo_awal_bank' => $simpan,
-            'banks'           => array_map(function ($k) use ($s, $simpan) { return ['kode' => $k, 'saldo' => $s[$k], 'awal' => $simpan[$k]]; }, daftar_bank()),
+            'saldo_awal_bank' => $aw,
+            'banks'           => array_map(function ($k) use ($s, $aw) { return ['kode' => $k, 'saldo' => $s[$k], 'awal' => $aw[$k]]; }, daftar_bank()),
             'cash'            => $s['Cas'],
             'total'           => $s['total'],
+            'saldo_awal_cash' => saldo_awal_cash($db),
+            'saldo_awal_kas_tunai' => (float)($db['pengaturan']['saldo_awal'] ?? 0),
         ]);
     }
 

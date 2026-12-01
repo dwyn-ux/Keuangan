@@ -828,6 +828,48 @@ function saldo_awal_bank_total(array $db): float {
     return $tot;
 }
 
+/**
+ * Saldo awal kartu SALDO CASH (tanpa bank) = kas tunai + saldo awal akun pemasukan
+ * + saldo awal kas khusus per santri (uang saku / tabungan / tagihan lain).
+ * Tampil sebagai baris "Saldo awal" di kartu Saldo CASH (Saldo Akun Pemasukan).
+ */
+function saldo_awal_cash(array $db): float {
+    if (isset($db['saldo_awal_tahun']) && is_array($db['saldo_awal_tahun'])) {
+        /* tahun > 2026: saldo awal kas = saldo akhir tahun sebelumnya − saldo awal bank */
+        return (float)($db['saldo_awal_tahun']['kas'] ?? 0) - saldo_awal_bank_carry($db);
+    }
+    $v = (float)($db['pengaturan']['saldo_awal'] ?? 0);
+    foreach (($db['akun'] ?? []) as $a) {
+        if ((string)($a['jenis'] ?? '') !== 'masuk') { continue; }
+        if (!($a['aktif'] ?? true)) { continue; }
+        $v += (float)($a['saldo_awal'] ?? 0);
+    }
+    foreach (kas_khusus_akun_list() as $k) { $v += saldo_awal_kas_khusus($db, $k); }
+    return $v;
+}
+
+/** Total saldo awal bank pada tahun carry-over (0 untuk tahun pertama). */
+function saldo_awal_bank_carry(array $db): float {
+    $tot = 0.0;
+    foreach (((array)($db['saldo_awal_tahun']['bank'] ?? [])) as $v) { $tot += (float)$v; }
+    return $tot;
+}
+
+/**
+ * Saldo awal tiap bank yang BERLAKU sekarang — memakai pengaturan.saldo_awal_bank
+ * pada tahun pertama, atau saldo akhir bank tahun sebelumnya (carry-over) utk tahun > 2026.
+ * Dipakai kartu bank & modal Saldo Awal (tampilan / pra-isi).
+ */
+function saldo_awal_bank_efektif(array $db): array {
+    $out = array_fill_keys(daftar_bank(), 0.0);
+    $carry = $db['saldo_awal_tahun']['bank'] ?? null;
+    if (is_array($carry)) {
+        foreach (array_keys($out) as $k) { $out[$k] = (float)($carry[$k] ?? 0); }
+        return $out;
+    }
+    return saldo_awal_bank($db);
+}
+
 function hitung_saldo(array $db): array {
     if (isset($db['saldo_awal_tahun']) && is_array($db['saldo_awal_tahun'])) {
         /* tahun > 2026: saldo awal = saldo akhir tahun sebelumnya (carry-over) */
