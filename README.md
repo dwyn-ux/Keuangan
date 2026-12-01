@@ -61,10 +61,23 @@ public_html/
 │   └── sesi/         # Kredensial WhatsApp (dibuat otomatis)
 └── data/
     ├── .htaccess     # Ditolak diakses langsung
-    ├── db.json       # Database — dibuat otomatis saat pertama simpan
+    ├── db.json       # Data GLOBAL — profil, santri, akun, pengguna, sesi, counters
+    ├── tahun/        # Data KEUANGAN PER TAHUN (jurnal, tagihan, pembayaran, transaksi, …)
+    │   ├── 2026.json #   satu file per tahun; saldo awal tahun berikutnya = saldo akhir tahun ini
+    │   └── …
     ├── kwitansi/     # PNG kwitansi untuk lampiran bot (dibuat otomatis)
     └── surat/        # JPG surat tagihan untuk lampiran bot (dibuat otomatis)
 ```
+
+**Data per tahun.** Sejak refactor, catatan keuangan yang ber-tanggal (`jurnal`, `tagihan`,
+`pembayaran`, `transaksi`, `tarik_tunai`, `pembagian`, `gaji`, `insentif_rekap`,
+`surat_terbit`) disimpan di `data/tahun/<tahun>.json` — bukan lagi di `db.json`.
+Tahun **aktif** disimpan global di `db.json` (`tahun_aktif`) dan dipilih lewat
+**dropdown tahun di pojok kanan atas** (`p=tahun`); berlaku untuk semua sesi (admin,
+wali, UPJ, bot WA & cetak PDF). Tahun 2026 adalah tahun pertama (`TAHUN_PERTAMA`) —
+**saldo awal tahun berikutnya dihitung ulang setiap saat** dari saldo akhir tahun
+sebelumnya (carry-over), bukan snapshot. Data lama di `db.json` dimigrasikan otomatis
+sekali jalan saat pertama dibuka.
 
 ## 📱 Bot WhatsApp (opsional)
 
@@ -92,12 +105,13 @@ Bot WA Web memproses **antrean kirim** dari tombol **Antre ke Bot** (Kwitansi & 
 
 ## 🔌 Ringkasan API (`api.php?p=...`)
 
-> **Autentikasi:** semua endpoint wajib membawa token sesi sebagai query **`&auth=<token>`** (alternatif: header `X-Auth`). Token didapat dari `POST p=auth&act=login`. Pengecualian publik: `p=auth`, `p=kwitansi` (bootstrap token bot — daftar BKM **disensor** tanpa sesi), `p=wa` (state bot — field `qr`/`kode` **dikosongkan** tanpa sesi) dan `p=gaji&act=terima` (halaman **tanda tangan slip gaji** `slip.html` — hanya membaca 1 slip & menyimpan kanvas ttd). Tanpa sesi → **401**; selain admin & wali (`p=wali`) → **403**. **Peran `upj`** dijaga server-side (bukan cuma sembunyi menu): yang diizinkan hanya `p=auth`, `p=pengaturan` (GET), `p=santri` (GET), `p=akun` (GET), `p=pembagian` (GET/POST), `p=mutasi` (GET, `sub` harus `uang-saku`/`tabungan`/`tagihan-lain`), `p=kaskus-keluar`, `p=jurnal` (GET → arah keluar saja — kas khusus untuk sinkronisasi + seluruh baris `pencatat=upj`, POST hanya kas keluar sumber dana bebas, PUT/DELETE hanya baris keluar **yang dicatat lewat halaman UPJ**) — sisanya **403**, termasuk `p=dashboard`, `p=laporan`, `p=pengguna`, `p=saldo-bank`, `p=kreditur`, `p=guru`, `p=gaji`, `p=iuran`, serta endpoint publik `p=wa`, `p=kwitansi` & `p=gaji` **saat dibuka dengan sesi UPJ** (tanpa sesi tetap publik untuk bot, layar login & link slip gaji).
+> **Autentikasi:** semua endpoint wajib membawa token sesi sebagai query **`&auth=<token>`** (alternatif: header `X-Auth`). Token didapat dari `POST p=auth&act=login`. Pengecualian publik: `p=auth`, `p=kwitansi` (bootstrap token bot — daftar BKM **disensor** tanpa sesi), `p=wa` (state bot — field `qr`/`kode` **dikosongkan** tanpa sesi) dan `p=gaji&act=terima` (halaman **tanda tangan slip gaji** `slip.html` — hanya membaca 1 slip & menyimpan kanvas ttd). Tanpa sesi → **401**; selain admin & wali (`p=wali`) → **403**. **Peran `upj`** dijaga server-side (bukan cuma sembunyi menu): yang diizinkan hanya `p=auth`, `p=pengaturan` (GET), `p=santri` (GET), `p=akun` (GET), `p=tahun` (GET), `p=pembagian` (GET/POST), `p=mutasi` (GET, `sub` harus `uang-saku`/`tabungan`/`tagihan-lain`), `p=kaskus-keluar`, `p=jurnal` (GET → arah keluar saja — kas khusus untuk sinkronisasi + seluruh baris `pencatat=upj`, POST hanya kas keluar sumber dana bebas, PUT/DELETE hanya baris keluar **yang dicatat lewat halaman UPJ**) — sisanya **403**, termasuk `p=dashboard`, `p=laporan`, `p=pengguna`, `p=saldo-bank`, `p=kreditur`, `p=guru`, `p=gaji`, `p=iuran`, serta endpoint publik `p=wa`, `p=kwitansi` & `p=gaji` **saat dibuka dengan sesi UPJ** (tanpa sesi tetap publik untuk bot, layar login & link slip gaji).
 
 - `p=auth` — **publik**: GET status → `{login:false, profil}` bila belum masuk, atau `{login, peran, nama, username, santri_id, profil, sandi_default}` (penanda sandi masih bawaan `admin`); POST `{act:'login', username, sandi}` → `{token, peran, nama, santri_id, profil}`; POST `{act:'logout'}`; POST `{act:'ganti-sandi', sandi_lama, sandi_baru}`
 - `p=pengguna` — **admin only**: GET daftar akun (`{id, peran, username, nama, santri_id, nama_santri, kelas, no_wa, aktif, …}`); POST `{peran:'admin'|'wali'|'upj', username, sandi, nama, santri_id, aktif}` (wali wajib `santri_id`; **upj tanpa `santri_id`** — `nama` jadi nama tampilan, `peran` selain ketiganya → 400 `Peran tidak valid (admin | wali | upj)`; username min. 3 & unik, sandi min. 4); `&id=` PUT (field mana pun — username/sandi boleh dikosongkan agar tidak diubah; peran admin terakhir & akun sendiri terlindungi) / DELETE (tidak bisa menghapus akun yang sedang login & admin terakhir; sesi akun itu ikut dicabut)
 - `p=wali` — **portal wali santri** (admin memakai `&santri_id=`, wali sendiri otomatis pakai santrinya): GET `sub=ringkas` → `santri, profil, saldo{uang_saku, tabungan, tagihan_lain, total}, tagihan_bulan{periode, jumlah, total, dibayar, sisa, persen, rows[]}, tunggakan{jumlah, total, rows[]}, sisa_semua`; GET `sub=tagihan&periode=&status=` → `rekap[]` per periode + `ringkas{jumlah,total,dibayar,sisa}` + `list[]` {label, jenis, nominal, dibayar, sisa, status, riwayat[]} — **admin** boleh `&santri_id=` lain, **wali** diabaikan/dipaksa ke santrinya sendiri; GET `sub=mutasi&akun=uang-saku|tabungan|tagihan-lain&dari=&sampai=&arah=masuk|keluar` → `saldo_awal, saldo_akhir, total_masuk, total_keluar, jumlah, list[]` (saldo berjalan tiap baris)
 - `p=pengaturan` — GET/PUT profil & saldo awal (termasuk `wa_bridge_url`, `wa_bridge_key` utk panel Koneksi WA Bridge)
+- `p=tahun` — **data per tahun**: GET → `{aktif, daftar[], periode, tanggal}` (`aktif` = tahun aktif, `daftar` = pilihan dropdown 2026…tahun sekarang+1, `periode`/`tanggal` = acuan bulan & tanggal default form mengikuti tahun aktif); POST `{tahun}` **ganti tahun aktif** (admin — semua data keuangan yang dibaca/tulis ikut tahun terpilih; tahun baru otomatis punya saldo awal carry-over dari tahun sebelumnya). GET juga diizinkan untuk wali & UPJ
 - `p=kategori` — GET/POST; `&id=` DELETE
 - `p=santri` — GET (`?q=&status=&kelas=`)/POST; `&id=` PUT/DELETE. Record memuat kolom tagihan + **saldo_awal_us, saldo_awal_tab, saldo_awal_lain, nominal_us**; GET menambah saldo berjalan per santri: **saldo_us / saldo_tab / saldo_lain** (saldo awal + mutasi jurnal) + **tagihan_lain** = `abs(saldo_lain)` bila saldo Tagihan Lain-lain **minus** (utang → ditampilkan sbg tagihan plus di Data Santri), **total_tagihan** = total kolom tagihan + `tagihan_lain`; PUT (dan import) menyinkronkan tagihan "Tagihan Lain" → balasan memuat `sinkron_tagihan_lain` `{buat, ubah, hapus}`
 - `p=santri&act=import` — POST `{rows[], overwrite}` import Excel (baris hasil parse)
@@ -127,18 +141,18 @@ Bot WA Web memproses **antrean kirim** dari tombol **Antre ke Bot** (Kwitansi & 
 - `p=wa` — GET state login bot (`status`, `qr`, `kode`, `no`); GET (`&act=bridge`) **proxy status WA Bridge** (server mengambil `wa_bridge_url` + header `X-WA-Key` → `{ok, http, rtt_ms, data, error}`); POST (`{act:'qr'|'pair'|'kodepair'|'status'|'logout'}`) state QR/pairing; POST (`{act:'rekap', santri_ids[]|santri_id}` atau `{act:'rekap', semua:true}`) **antre pesan rekap tagihan** per santri (ringkasan sisa tagihan + total → No WA wali; mode `semua` hanya santri dengan sisa > 0 & punya No WA)
 - `p=laporan` — GET (`?dari=&sampai=&jenis=`)
 - `p=laporan&sub=iuran` — GET rekap iuran per periode
-- `p=backup` — GET unduh JSON · `p=restore`/`p=demo`/`p=reset` — POST
+- `p=backup` — GET unduh JSON (memuat **seluruh** `data/tahun/*.json` di kunci `tahun_data` + `tahun_aktif`) · `p=restore`/`p=demo`/`p=reset` — POST (restore mendukung format baru `tahun_data` maupun backup lama; reset & demo mengosongkan **semua** file tahun)
 
 ## 💾 Backup & Keamanan Data
 
-- Semua data tersimpan di **`data/db.json`** (ditulis atomik + lock).
-- Unduh backup kapan saja dari **Pengaturan → Backup**, pulihkan lewat **Restore** — **akun login & sesi aktif tidak ikut ditimpa** backup, reset, maupun data demo.
+- Data global (profil, santri, akun, pengguna, sesi) tersimpan di **`data/db.json`**; catatan keuangan ber-tanggal di **`data/tahun/<tahun>.json`** — keduanya ditulis atomik + lock.
+- Unduh backup kapan saja dari **Pengaturan → Backup**, pulihkan lewat **Restore** — **akun login & sesi aktif tidak ikut ditimpa** backup, reset, maupun data demo. Backup selalu memuat **semua tahun**, jadi pindah hosting tidak kehilangan tahun lama.
 
 ## 🔐 Login, Hak Akses & Keamanan Data
 
 - **Login wajib** untuk semua pengunjung: admin (pengurus), wali santri & petugas UPJ. Akun & sesi disimpan di `data/db.json` (`pengguna`, `sesi`) — kata sandi di-hash dengan `password_hash()` (PHP), sesi berlaku **7 hari** dan dibersihkan otomatis saat kedaluwarsa; login salah **ditahan 0,4 detik** untuk memperlambat brute-force.
 - **Akun bawaan:** `admin` / `admin` — **segera ganti** (banner kuning di aplikasi, atau **Pengaturan → Akun Login**). Akun wali & UPJ baru bisa dibuat lewat `p=pengguna` (peran `wali` / `upj`) atau **Pengaturan → 🔐 Akun Login**.
-- **Hak akses:** `admin` = semua menu; `wali` = **hanya** `p=wali` (portal santri anaknya); `upj` = **hanya** Jurnal Kas Keluar (`p=kaskus-keluar`, `p=jurnal` arah keluar sumber dana bebas, `p=mutasi`/`p=pembagian` ketiga akun, plus baca `p=pengaturan`/`p=santri`/`p=akun`) — **jurnal yang boleh diubah/dihapus hanya baris yang dicatat lewat halaman UPJ** (`pencatat=upj`, sumber dana bebas), baris milik pengurus ditolak **403**; endpoint lain ditolak **403**, tanpa sesi **401** (aplikasi otomatis kembali ke layar login). Sesi admin saat **reset/demo/restore data tidak ikut hilang**.
+- **Hak akses:** `admin` = semua menu; `wali` = **hanya** `p=wali` (portal santri anaknya) + `p=tahun` (GET, baca tahun aktif); `upj` = **hanya** Jurnal Kas Keluar (`p=kaskus-keluar`, `p=jurnal` arah keluar sumber dana bebas, `p=mutasi`/`p=pembagian` ketiga akun, plus baca `p=pengaturan`/`p=santri`/`p=akun`/`p=tahun`) — **jurnal yang boleh diubah/dihapus hanya baris yang dicatat lewat halaman UPJ** (`pencatat=upj`, sumber dana bebas), baris milik pengurus ditolak **403**; endpoint lain ditolak **403**, tanpa sesi **401** (aplikasi otomatis kembali ke layar login). Sesi admin saat **reset/demo/restore data tidak ikut hilang**.
 - **Keamanan bot:** bootstrap `GET p=kwitansi` tanpa sesi hanya mengembalikan `token` (daftar BKM disensor), `GET p=wa` tanpa sesi menyembunyikan `qr`/`kode`, dan `POST p=wa {act:'rekap'}` + `GET p=wa&act=bridge` wajib sesi admin. **Link slip gaji** (`p=gaji&act=terima`) tanpa sesi hanya membaca slip satu orang (nama, rincian gaji, ttd) & menerima simpanan kanvas tanda tangan — data guru lain, daftar batch & jurnal tetap butuh sesi admin.
 - **Saran tambahan:** aplikasi memakai JSON di `data/` — jangan diekspos ke internet publik tanpa HTTPS + proteksi level direktori (mis. password di cPanel *Directory Privacy*) bila belum siap memakai login ini.
 

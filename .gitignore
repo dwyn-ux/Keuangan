@@ -4,6 +4,7 @@ data/*.tmp
 *.tmp
 data/wa.json
 data/pembagian/
+data/tahun/
 
 # Bot WhatsApp (Node.js)
 bot/node_modules/

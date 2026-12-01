@@ -35,10 +35,6 @@ function pengaturan_versi(array $p): array {
 }
 
 /* ---------- Helper import Excel ---------- */
-function lower(string $s): string {
-    return function_exists('strtolower') ? strtolower($s) : strtolower($s);
-}
-
 function norm_header(string $h): string {
     $h = lower(trim($h));
     $h = str_replace(['.', ',', ':', '/', '\\', '(', ')', '#'], ' ', $h);
@@ -192,11 +188,6 @@ function wa_format_hp(string $hp): string {
 /* =========================================================
  * INFO OTOMATIS KE WALI — kas keluar uang saku / tabungan / tagihan lain
  * ========================================================= */
-/** Sumber dana kas khusus yang pesannya diantre ke wali */
-function kas_khusus_akun_list(): array {
-    return ['Uang Saku', 'Tabungan', 'Tagihan Lain-lain'];
-}
-
 /** Judul pesan per sumber dana (lihat format: "Informasi Transaksi ... Santri") */
 function kas_khusus_judul(string $sumber): string {
     $judul = [
@@ -205,72 +196,6 @@ function kas_khusus_judul(string $sumber): string {
         'Tagihan Lain-lain' => 'Informasi Transaksi Tagihan Lain Santri',
     ];
     return $judul[$sumber] ?? ('Informasi Transaksi ' . $sumber . ' Santri');
-}
-
-/** Saldo berjalan kas khusus SEBUAH santri (saldo awal kolom Data Santri + seluruh riwayat jurnal) */
-function saldo_kas_khusus_santri(array $db, string $akun, string $santriId, string $nama): float {
-    $key = $santriId !== '' ? 's:' . $santriId : (trim($nama) !== '' ? 'n:' . lower(trim($nama)) : '__tanpa');
-    $saldo = 0.0;
-    foreach ($db['jurnal'] as $x) {
-        $arah  = ($x['arah'] ?? 'masuk') === 'keluar' ? 'keluar' : 'masuk';
-        $cocok = ($arah === 'masuk' && (string)($x['akun'] ?? '') === $akun)
-              || ($arah === 'keluar' && (string)($x['sumber_dana'] ?? '') === $akun);
-        if (!$cocok) { continue; }
-        $xs = trim((string)($x['santri_id'] ?? ''));
-        $xn = trim((string)($x['nama'] ?? ''));
-        $rowKey = $xs !== '' ? 's:' . $xs : ($xn !== '' ? 'n:' . lower($xn) : '__tanpa');
-        if ($rowKey !== $key) { continue; }
-        $saldo += $arah === 'masuk' ? (float)$x['nominal'] : -(float)$x['nominal'];
-    }
-    return $saldo + saldo_awal_kas_khusus_santri($db, $akun, $santriId, $nama);
-}
-
-/** Total saldo awal (kolom Data Santri) utk santri tsb — 0 bila santri tak dikenal / akun bukan kas khusus */
-function saldo_awal_kas_khusus_santri(array $db, string $akun, string $santriId, string $nama): float {
-    $kunci = kas_khusus_saldo_awal_key($akun);
-    if ($kunci === '') { return 0.0; }
-    $raw = $santriId !== '' ? find_by_id($db['santri'], $santriId) : null;
-    if (!$raw && trim($nama) !== '') {
-        foreach ($db['santri'] as $sX) {
-            if (lower(trim((string)($sX['nama'] ?? ''))) === lower(trim($nama))) { $raw = $sX; break; }
-        }
-    }
-    return $raw ? (float)($raw[$kunci] ?? 0) : 0.0;
-}
-
-/** Total seluruh saldo awal sebuah akun kas khusus (semua santri / satu santri bila $santriId diisi) */
-function saldo_awal_kas_khusus(array $db, string $akun, string $santriId = ''): float {
-    $kunci = kas_khusus_saldo_awal_key($akun);
-    if ($kunci === '') { return 0.0; }
-    $t = 0.0;
-    foreach ($db['santri'] as $s) {
-        if ($santriId !== '' && (string)($s['id'] ?? '') !== $santriId) { continue; }
-        $t += (float)($s[$kunci] ?? 0);
-    }
-    return $t;
-}
-
-/** Saldo kas khusus tiap santri dalam satu scan jurnal — [santri_id => saldo awal + mutasi] */
-function saldo_kas_khusus_semua(array $db, string $akun): array {
-    $jml = [];
-    foreach ($db['jurnal'] as $x) {
-        $arah  = ($x['arah'] ?? 'masuk') === 'keluar' ? 'keluar' : 'masuk';
-        $cocok = ($arah === 'masuk' && (string)($x['akun'] ?? '') === $akun)
-              || ($arah === 'keluar' && (string)($x['sumber_dana'] ?? '') === $akun);
-        if (!$cocok) { continue; }
-        $xs = trim((string)($x['santri_id'] ?? ''));
-        $xn = trim((string)($x['nama'] ?? ''));
-        $rowKey = $xs !== '' ? 's:' . $xs : ($xn !== '' ? 'n:' . lower($xn) : '__tanpa');
-        $jml[$rowKey] = ($jml[$rowKey] ?? 0) + ($arah === 'masuk' ? (float)$x['nominal'] : -(float)$x['nominal']);
-    }
-    $kunci = kas_khusus_saldo_awal_key($akun);
-    $out = [];
-    foreach ($db['santri'] as $s) {
-        $id = (string)($s['id'] ?? '');
-        if ($id === '') { continue; }
-        $out[$id] = ($kunci !== '' ? (float)($s[$kunci] ?? 0) : 0.0) + (float)($jml['s:' . $id] ?? 0);
-    }
-    return $out;
 }
 
 /* =========================================================
@@ -665,7 +590,7 @@ if ($p === 'auth') {
  */
 $AKSES_UPJ = ($PERAN === 'upj');
 
-function upj_endpoint_baca_saja(): array { return ['pengaturan', 'santri', 'akun']; }
+function upj_endpoint_baca_saja(): array { return ['pengaturan', 'santri', 'akun', 'tahun']; }
 
 /** jurnal termasuk lingkup Jurnal Kas Keluar UPJ? (arah keluar + dicatat lewat halaman UPJ — sumber dana bebas) */
 function upj_jurnal_lingkup(array $j): bool {
@@ -724,7 +649,7 @@ if (!$publik) {
     if (!$SESI) { fail('Sesi berakhir — silakan login kembali', 401); }
     if ($AKSES_UPJ) {
         upj_otorisasi($p, $method, $body, $id, $db);
-    } elseif ((string)$SESI['peran'] !== 'admin' && $p !== 'wali') {
+    } elseif ((string)$SESI['peran'] !== 'admin' && $p !== 'wali' && !($p === 'tahun' && $method === 'GET')) {
         fail('Maaf, menu ini hanya untuk admin', 403);
     }
 }
@@ -905,7 +830,7 @@ if ($p === 'wali') {
 
     /* ---------- ringkas beranda ---------- */
     if ($subW === 'ringkas') {
-        $periode = date('Y-m');
+        $periode = db_periode_sekarang($db);
         $saldo = [
             'uang_saku'    => saldo_kas_khusus_santri($db, 'Uang Saku', $sidW, $namaW),
             'tabungan'     => saldo_kas_khusus_santri($db, 'Tabungan', $sidW, $namaW),
@@ -996,7 +921,7 @@ if ($p === 'wali') {
         out([
             'santri'       => ['id' => $sidW, 'nama' => $namaW, 'kelas' => (string)$sW['kelas']],
             'profil'       => $profil,
-            'periode_aktif'=> date('Y-m'),
+            'periode_aktif'=> db_periode_sekarang($db),
             'filter'       => ['periode' => $periodeF, 'status' => $statusF],
             'rekap'        => $rekapList,
             'ringkas'      => ['jumlah' => count($semua), 'total' => $tot, 'dibayar' => $bayarTot, 'sisa' => $sisaTot],
@@ -1214,7 +1139,8 @@ function sisa_tagihan(array $db, string $sid): array {
 /** Teks pesan rekap tagihan utk WhatsApp wali */
 function rekap_pesan(array $db, array $s, array $sisa): string {
     $bln = bulan_nama();
-    $tgl = (int)date('j') . ' ' . $bln[(int)date('n') - 1] . ' ' . date('Y');
+    $p   = explode('-', db_tanggal_sekarang($db));
+    $tgl = (int)($p[2] ?? date('j')) . ' ' . $bln[(int)($p[1] ?? date('n')) - 1] . ' ' . ($p[0] ?? date('Y'));
     $kelas = (string)($s['kelas'] ?? '');
     $lines = ['Assalamualaikum Wr. Wb.'];
     $lines[] = 'Rekap tagihan ' . (string)($s['nama'] ?? '') . ($kelas !== '' ? ' (' . $kelas . ')' : '') . ' per ' . $tgl . ':';
@@ -1370,6 +1296,37 @@ if ($p === 'pengaturan') {
         }
         db_save($db);
         out(pengaturan_versi($db['pengaturan']));
+    }
+    fail('Method tidak diizinkan', 405);
+}
+
+/* =========================================================
+ * TAHUN AKTIF (dropdown pojok kanan atas) — data per tahun
+ * GET    p=tahun              {aktif, daftar[], periode, tanggal}
+ * POST   p=tahun {tahun}      ganti tahun aktif GLOBAL (admin)
+ * ========================================================= */
+if ($p === 'tahun') {
+    if ($method === 'GET') {
+        out([
+            'aktif'   => db_tahun(),
+            'daftar'  => db_tahun_daftar(),
+            'periode' => db_periode_sekarang($db),
+            'tanggal' => db_tanggal_sekarang($db),
+        ]);
+    }
+    if ($method === 'POST') {
+        if ((string)$SESI['peran'] !== 'admin') { fail('Hanya admin yang boleh mengganti tahun aktif', 403); }
+        $tahun = (int)($body['tahun'] ?? 0);
+        if ($tahun < TAHUN_PERTAMA) { fail('Tahun tidak valid'); }
+        if (!in_array($tahun, db_tahun_daftar(), true)) { fail('Tahun tidak tersedia'); }
+        db_tahun_set($tahun);
+        $db = db_load();   // muat ulang: tahun aktif baru + saldo awal carry-over
+        out([
+            'aktif'   => db_tahun(),
+            'daftar'  => db_tahun_daftar(),
+            'periode' => db_periode_sekarang($db),
+            'tanggal' => db_tanggal_sekarang($db),
+        ]);
     }
     fail('Method tidak diizinkan', 405);
 }
@@ -1567,8 +1524,8 @@ if ($p === 'akun') {
                     if ((string)($a['id'] ?? '') === (string)$rekS['id']) { $db['akun'][$i]['saldo_awal'] = $saldoBaru; break; }
                 }
             } else {
-                $jenisRek = in_array($kunci, akun_pengeluaran_list($db), true) ? 'keluar'
-                          : (in_array($kunci, akun_pemasukan_list($db), true) ? 'masuk' : 'masuk');
+                $jenisRek = in_array($kunci, akun_pemasukan_list($db), true) ? 'masuk'
+                          : (in_array($kunci, akun_pengeluaran_list($db), true) ? 'keluar' : 'masuk');
                 $db['akun'][] = [
                     'id'         => uid($db, 'akun'),
                     'jenis'      => $jenisRek,
@@ -2485,7 +2442,7 @@ if ($p === 'pembagian') {
         if ($sumber === '') { $sumber = 'Uang Saku'; }
         elseif (!in_array($sumber, akun_pemasukan_list($db), true)) { fail('Sumber dana tidak valid'); }
         $akun = trim((string)($body['akun'] ?? ''));
-        if ($akun === '') { $akun = 'Pembagian Uang Saku'; }
+        if ($akun === '') { $akun = 'Penarikan Uang Saku'; }
         elseif (!in_array($akun, akun_pengeluaran_list($db), true)) { fail('Akun pengeluaran tidak valid'); }
 
         $kelompok = (string)preg_replace('/[^A-Za-z0-9 \/\\\\-]/', '', trim((string)($body['kelompok'] ?? '')));
@@ -2522,7 +2479,7 @@ if ($p === 'pembagian') {
         $ket = trim((string)($body['keterangan'] ?? ''));
         if ($ket === '') {
             $pT = explode('-', $tanggal);
-            $ket = $akun . ' ' . $pT[2] . ' - ' . $pT[1] . ' - ' . $pT[0];   // spt "Pembagian Uang Saku 02 - 11 - 2026"
+            $ket = $akun . ' ' . $pT[2] . ' - ' . $pT[1] . ' - ' . $pT[0];   // spt "Penarikan Uang Saku 02 - 11 - 2026"
         }
 
         $batchId = uid($db, 'pembagian');
@@ -4232,16 +4189,28 @@ if ($p === 'saldo-akun') {
             else           { $rows[$akunX]['keluar'] += $n; }
         }
 
-        /* saldo awal manual per akun (Pengaturan → Kelola Akun — kolom Saldo Awal) */
-        foreach (array_keys($rows) as $namaR) {
-            $tamb = akun_saldo_awal($db, (string)$namaR);
-            if ($tamb != 0.0) { $rows[$namaR]['saldo_awal'] += $tamb; }
-        }
-
-        /* saldo awal kolom Data Santri utk akun kas khusus (uang saku / tabungan / tagihan lain) */
-        foreach (kas_khusus_akun_list() as $akunK) {
-            if (!isset($rows[$akunK])) { continue; }
-            $rows[$akunK]['saldo_awal'] += saldo_awal_kas_khusus($db, $akunK);
+        /* dasar saldo awal tiap akun:
+           tahun > 2026 → saldo akhir tahun sebelumnya (carry-over; sudah memuat saldo
+                          awal manual + saldo awal kas khusus — jangan ditambah lagi)
+           tahun 2026   → saldo awal manual (Kelola Akun) + saldo awal kas khusus       */
+        $carryAkun = (isset($db['saldo_awal_tahun']) && is_array($db['saldo_awal_tahun']))
+            ? ($db['saldo_awal_tahun']['akun'] ?? []) : null;
+        if ($carryAkun !== null) {
+            foreach (array_keys($rows) as $namaR) {
+                $tamb = (float)($carryAkun[$namaR] ?? 0.0);
+                if ($tamb != 0.0) { $rows[$namaR]['saldo_awal'] += $tamb; }
+            }
+        } else {
+            /* saldo awal manual per akun (Pengaturan → Kelola Akun — kolom Saldo Awal) */
+            foreach (array_keys($rows) as $namaR) {
+                $tamb = akun_saldo_awal($db, (string)$namaR);
+                if ($tamb != 0.0) { $rows[$namaR]['saldo_awal'] += $tamb; }
+            }
+            /* saldo awal kolom Data Santri utk akun kas khusus (uang saku / tabungan / tagihan lain) */
+            foreach (kas_khusus_akun_list() as $akunK) {
+                if (!isset($rows[$akunK])) { continue; }
+                $rows[$akunK]['saldo_awal'] += saldo_awal_kas_khusus($db, $akunK);
+            }
         }
 
         $list = [];
@@ -4364,7 +4333,7 @@ if ($p === 'kaskus-keluar') {
         $nominal = angka_import($body['nominal'] ?? null);
         $ket     = trim((string)($body['keterangan'] ?? ''));
         $sumber  = trim((string)($body['sumber'] ?? ''));
-        if ($tanggal === '') { $tanggal = date('Y-m-d'); }
+        if ($tanggal === '') { $tanggal = db_tanggal_sekarang($db); }
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) { fail('Tanggal tidak valid'); }
         if ($nominal === null || $nominal <= 0) { fail('Nominal harus lebih dari 0'); }
         if (!in_array($sumber, kas_khusus_akun_list(), true)) { fail('Sumber dana harus salah satu akun kas khusus'); }
@@ -4438,7 +4407,7 @@ if ($p === 'kaskus-keluar') {
         $tanggal = trim((string)($body['tanggal'] ?? ''));
         $nominal = angka_import($body['nominal'] ?? null);
         $ket     = trim((string)($body['keterangan'] ?? ''));
-        if ($tanggal === '') { $tanggal = date('Y-m-d'); }
+        if ($tanggal === '') { $tanggal = db_tanggal_sekarang($db); }
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) { fail('Tanggal tidak valid'); }
         if ($nominal === null || $nominal <= 0) { fail('Nominal harus lebih dari 0'); }
 
@@ -4698,7 +4667,7 @@ if ($p === 'saldo-bank') {
         $nominal = angka_import($body['nominal'] ?? null);
         $ket     = trim((string)($body['keterangan'] ?? ''));
         if (!in_array($bank, ['BRI', 'BSI', 'BPD'], true)) { fail('Bank tidak valid'); }
-        if ($tanggal === '') { $tanggal = date('Y-m-d'); }
+        if ($tanggal === '') { $tanggal = db_tanggal_sekarang($db); }
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) { fail('Tanggal tidak valid'); }
         if ($nominal === null || $nominal <= 0) { fail('Nominal harus > 0'); }
 
@@ -4796,7 +4765,7 @@ if ($p === 'surat-tagihan') {
                 $rows[] = [
                     'label'   => $jnTl ? (string)$jnTl['nama'] : 'Tagihan Lain',
                     'jenis'   => $jnTl ? (string)$jnTl['nama'] : 'Tagihan Lain',
-                    'periode' => date('Y-m'),
+                    'periode' => db_periode_sekarang($db),
                     'nominal' => $utangTl,
                     'dibayar' => 0.0,
                     'sisa'    => $utangTl,
@@ -4830,7 +4799,7 @@ if ($p === 'surat-tagihan') {
         $nama    = trim((string)($body['nama'] ?? ''));
         $kelas   = trim((string)($body['kelas'] ?? ''));
         $tanggal = trim((string)($body['tanggal'] ?? ''));
-        if ($tanggal === '') { $tanggal = date('Y-m-d'); }
+        if ($tanggal === '') { $tanggal = db_tanggal_sekarang($db); }
         $lamp  = trim((string)($body['lamp'] ?? ''));
         $hal   = trim((string)($body['hal'] ?? ''));
         $total = (float)($body['total'] ?? 0);
@@ -5466,7 +5435,7 @@ if ($p === 'tagihan') {
         $bayar = [
             'id'          => uid($db, 'pembayaran'),
             'tagihan_id'  => $t['id'],
-            'tanggal'     => (string)($body['tanggal'] ?? '') !== '' ? (string)$body['tanggal'] : date('Y-m-d'),
+            'tanggal'     => (string)($body['tanggal'] ?? '') !== '' ? (string)$body['tanggal'] : db_tanggal_sekarang($db),
             'jumlah'      => $jumlah,
             'metode'      => (string)($body['metode'] ?? 'Tunai'),
             'petugas'     => (string)($body['petugas'] ?? 'Bendahara'),
@@ -5539,7 +5508,7 @@ if ($p === 'pembayaran') {
  * DASHBOARD
  * ========================================================= */
 if ($p === 'dashboard' && $method === 'GET') {
-    $bulanIni = date('Y-m');
+    $bulanIni = db_periode_sekarang($db);
     $saldo    = hitung_saldo($db);
 
     $masukBulan = 0.0; $keluarBulan = 0.0;
@@ -5552,8 +5521,11 @@ if ($p === 'dashboard' && $method === 'GET') {
 
     $BLN_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
     $tren = [];
+    /* 6 bulan berakhir di periode acuan tahun aktif (bukan bulan browser) */
+    $tTren = (int)substr($bulanIni, 0, 4);
+    $mTren = (int)substr($bulanIni, 5, 2);
     for ($i = 5; $i >= 0; $i--) {
-        $ts  = mktime(0, 0, 0, (int)date('n') - $i, 1, (int)date('Y'));
+        $ts  = mktime(0, 0, 0, $mTren - $i, 1, $tTren);
         $pp  = date('Y-m', $ts);
         $m = 0.0; $k = 0.0;
         foreach ($db['transaksi'] as $t) {
@@ -5597,7 +5569,7 @@ if ($p === 'dashboard' && $method === 'GET') {
 
     $aktif = 0;
     foreach ($db['santri'] as $s) { if ($s['status'] === 'aktif') { $aktif++; } }
-    $hariIni = date('Y-m-d');
+    $hariIni = db_tanggal_sekarang($db);
     $trxHari = 0;
     foreach ($db['transaksi'] as $t) { if ($t['tanggal'] === $hariIni) { $trxHari++; } }
 
@@ -5700,15 +5672,32 @@ if ($p === 'laporan' && $method === 'GET') {
 
 /* =========================================================
  * BACKUP / RESTORE / RESET / DEMO
+ * Backup memuat data global (db.json) + seluruh data tahun
+ * (data/tahun/<tahun>.json) di bawah kunci "tahun_data".
  * ========================================================= */
 if ($p === 'backup' && $method === 'GET') {
     header('Content-Type: application/json');
     header('Content-Disposition: attachment; filename="backup-keuangan-' . date('Y-m-d') . '.json"');
-    echo json_encode($db, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+    $outB = db_baca_master();          // global saja (tanpa kunci tahun)
+    $outB['tahun_aktif'] = db_tahun();
+    $outB['tahun_data']  = db_tahun_semua();
+    echo json_encode($outB, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
     exit;
 }
 if ($p === 'restore' && $method === 'POST') {
     if (!isset($body['pengaturan'])) { fail('File backup tidak valid'); }
+    $tahunData = null;
+    if (isset($body['tahun_data']) && is_array($body['tahun_data'])) {
+        $tahunData = $body['tahun_data'];
+        unset($body['tahun_data']);
+    }
+    /* kunci tahun tidak ikut db.json — dipisah dulu lalu ditulis ke file tahunnya */
+    $kunciTahun = [];
+    foreach (db_kunci_tahun() as $kT) {
+        if (isset($body[$kT]) && is_array($body[$kT])) { $kunciTahun[$kT] = $body[$kT]; }
+        unset($body[$kT]);
+    }
+    unset($body['saldo_awal_tahun']);
     $db = array_merge(db_default(), $body);
     /* akun login & sesi aktif tidak ikut ditimpa backup (agar tidak keluar sendiri) */
     $db['sesi'] = $SESI_LAMA;
@@ -5716,9 +5705,19 @@ if ($p === 'restore' && $method === 'POST') {
     pengguna_sinkron_counter($db);
     auth_admin($db);          // pastikan selalu ada akun admin
     db_save($db);
+    if ($tahunData !== null) {
+        /* backup format baru: seluruh tahun ada di "tahun_data" */
+        db_tahun_simpan_semua($tahunData);
+        $ta = (int)($body['tahun_aktif'] ?? 0);
+        if ($ta >= TAHUN_PERTAMA && $ta !== db_tahun()) { db_tahun_set($ta); }
+    } elseif ($kunciTahun) {
+        /* backup lama (satu tahun menempel di root) → digabung ke file tahunnya */
+        db_tahun_gabung($kunciTahun);
+    }
     out(['ok' => true, 'pesan' => 'Backup berhasil dipulihkan']);
 }
 if ($p === 'reset' && $method === 'POST') {
+    db_tahun_hapus_semua();            // seluruh data tahun ikut dikosongkan
     $db = db_default();
     $db['pengguna'] = $PENGGUNA_LAMA;   // akun login tetap dipertahankan
     $db['sesi']     = $SESI_LAMA;
@@ -5728,6 +5727,7 @@ if ($p === 'reset' && $method === 'POST') {
     out(['ok' => true, 'pesan' => 'Data dikosongkan']);
 }
 if ($p === 'demo' && $method === 'POST') {
+    db_tahun_hapus_semua();            // data lama diganti total oleh data demo
     $db = seed_demo();
     $db['pengguna'] = $PENGGUNA_LAMA;   // akun login tetap dipertahankan
     $db['sesi']     = $SESI_LAMA;

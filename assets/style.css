@@ -125,6 +125,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: var(--green-50); color: var(--green-800); border: 1px solid var(--green-100);
   padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
 }
+/* dropdown tahun aktif — data per tahun (data/tahun/<tahun>.json) */
+.tahun-pilih {
+  background: var(--green-50); color: var(--green-800); border: 1px solid var(--green-100);
+  padding: 6px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer;
+  outline: none; appearance: auto; max-width: 110px;
+}
+.tahun-pilih:focus { border-color: var(--green-500); box-shadow: 0 0 0 3px rgba(16,185,129,.15); }
 #btnMenu { display: none; }
 
 .content { padding: 22px 24px 40px; max-width: 1280px; width: 100%; }
@@ -1310,7 +1317,7 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 }
 
 @media print {
-  .wali, .auth, .sandi-banner, .user-chip { display: none !important; }
+  .wali, .auth, .sandi-banner, .user-chip, .tahun-pilih { display: none !important; }
 }
 
 /* ---------- Rekap insentif - grid spreadsheet canvas ---------- */

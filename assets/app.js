@@ -65,11 +65,19 @@ const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 
 const fmt = (n) => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/* Tanggal acuan tahun aktif (dari server: p=tahun) — form & chip memakai tanggal ini
+   supaya default tanggal ikut tahun aktif, bukan tanggal browser. */
+let TGL_ACUAN = '';
+let TAHUN_AKTIF = 0;
+let TAHUN_DAFTAR = [];
 const today = () => {
+  if (TGL_ACUAN) return TGL_ACUAN;
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const thisMonth = () => today().slice(0, 7);
+/* tahun aktif — dipakai default laporan ("l-tahun") dsb */
+const tahunAktif = () => TAHUN_AKTIF || (new Date().getFullYear());
 const BLN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const periodeLabel = (p) => { const [y, m] = String(p).split('-'); return `${BLN[+m - 1]} ${y}`; };
 /* Periode berikutnya: '2026-01' → '2026-02', '2026-12' → '2027-01' */
@@ -128,7 +136,7 @@ function normWa(hp) {
   return n;
 }
 
-let STATE = { page: 'dashboard', iuran: {}, santri: { grup: 'umum' }, jurnal: {}, rekap: {}, mutasi: {}, kwitansi: {}, saldoAkun: {}, suratTagihan: {}, kreditur: {}, kaskusKeluar: {}, rekapSaldo: {} };
+let STATE = { page: 'dashboard', laporan: {}, iuran: {}, santri: { grup: 'umum' }, jurnal: {}, rekap: {}, mutasi: {}, kwitansi: {}, saldoAkun: {}, suratTagihan: {}, kreditur: {}, kaskusKeluar: {}, rekapSaldo: {} };
 
 /* ---------------- Toast & Modal ---------------- */
 function toast(msg, type) {
@@ -248,6 +256,7 @@ async function muatSesi() {
   PROFIL_PUB = r.profil || PROFIL_PUB;
   if (!r.login) { setAuthView(); return false; }
   SESI = r;
+  await muatTahun();     /* tahun aktif + tanggal acuan (portal wali pun butuh) */
   return true;
 }
 
@@ -310,6 +319,8 @@ $('#authForm').addEventListener('submit', async (e) => {
 
 $('#btnKeluar').onclick = () => logout();
 $('#waliKeluar').onclick = () => logout();
+/* dropdown tahun aktif (pojok kanan atas) */
+$('#tahunPilih').onchange = (e) => gantiTahun(e.target.value);
 $('#sandiBannerBtn').onclick = () => { location.hash = '#/pengaturan'; setTimeout(() => { const f = $('#a-sandi-baru'); if (f) f.focus(); }, 400); };
 $('#sandiBannerX').onclick = () => { $('#sandiBanner').hidden = true; };
 
@@ -387,7 +398,28 @@ $('#btnTambahCepat').onclick = () => {
 };
 
 /* ---------------- Header info ---------------- */
+/* Tahun aktif (server) — isi TGL_ACUAN/TAHUN_AKTIF + dropdown pojok kanan atas */
+async function muatTahun() {
+  try { terapkanTahun(await API.get('/api/tahun')); } catch (e) { /* ignore */ }
+}
+function terapkanTahun(t) {
+  TAHUN_AKTIF = Number(t && t.aktif) || TAHUN_AKTIF;
+  TAHUN_DAFTAR = (t && Array.isArray(t.daftar)) ? t.daftar.map(Number) : TAHUN_DAFTAR;
+  TGL_ACUAN = String((t && t.tanggal) || '');
+  const sel = $('#tahunPilih');
+  if (sel) {
+    sel.innerHTML = TAHUN_DAFTAR.map(y => `<option value="${y}"${y === TAHUN_AKTIF ? ' selected' : ''}>${y}</option>`).join('');
+    sel.hidden = peranUpj();   /* akun UPJ hanya membaca — ganti tahun = admin */
+  }
+  const chip = $('#todayChip');
+  if (chip && TGL_ACUAN) {
+    const [Y, M, D] = TGL_ACUAN.split('-').map(Number);
+    chip.textContent = new Date(Y, M - 1, D).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+}
+
 async function loadHeader() {
+  await muatTahun();
   try {
     const p = await API.get('/api/pengaturan');
     const bl = $('#brandLogo');
@@ -396,8 +428,34 @@ async function loadHeader() {
     $('#brandNama').textContent = p.nama_pesantren;
     $('#brandTahun').textContent = 'TA ' + (p.tahun_ajaran || '-');
   } catch (e) { /* ignore */ }
-  const d = new Date();
-  $('#todayChip').textContent = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  if (!$('#todayChip').textContent) {
+    const d = new Date();
+    $('#todayChip').textContent = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+}
+
+/* Ganti tahun aktif → semua data (jurnal, tagihan, saldo, …) ikut tahun terpilih */
+async function gantiTahun(y) {
+  y = Number(y);
+  if (!y || y === TAHUN_AKTIF) return;
+  const sel = $('#tahunPilih');
+  try {
+    const t = await API.post('/api/tahun', { tahun: y });
+    terapkanTahun(t);
+    keranjangHapus();                    /* draf keranjang masuk milik tahun lama */
+    /* buang cache halaman agar default periode & daftar ikut tahun baru */
+    const page = STATE.page;
+    STATE = { page, laporan: {}, iuran: {}, santri: { grup: 'umum' }, jurnal: {}, rekap: {}, mutasi: {}, kwitansi: {}, saldoAkun: {}, suratTagihan: {}, kreditur: {}, kaskusKeluar: {}, rekapSaldo: {} };
+    GJ = { list: [], setelan: null, guru: [], jenis: [], akun: null, profil: null, batch: null, insList: [] };
+    WALI_RINGKAS = null;
+    toast('Tahun aktif: ' + y);
+    await loadHeader();
+    await refreshSaldo();
+    navigate();
+  } catch (err) {
+    toast(err.message, 'error');
+    if (sel) sel.value = String(TAHUN_AKTIF);
+  }
 }
 
 async function refreshSaldo() {
@@ -1911,7 +1969,7 @@ function jurnalMuatEdit(id) {
    ========================================================= */
 const MUTASI_CFG = {
   us: {
-    kode: 'us', sub: 'uang-saku', akun: 'Uang Saku', akunKeluar: 'Pembagian Uang Saku',
+    kode: 'us', sub: 'uang-saku', akun: 'Uang Saku', akunKeluar: 'Penarikan Uang Saku',
     ico: '🪙', label: 'Uang Saku & Pembagian'
   },
   tab: {
@@ -1919,7 +1977,7 @@ const MUTASI_CFG = {
     ico: '🏦', label: 'Tabungan'
   },
   lain: {
-    kode: 'lain', sub: 'tagihan-lain', akun: 'Tagihan Lain-lain', akunKeluar: 'Pengembalian Tagihan Lain-lain',
+    kode: 'lain', sub: 'tagihan-lain', akun: 'Tagihan Lain-lain', akunKeluar: 'Tagihan Lain-lain',
     ico: '📄', label: 'Tagihan Lain-lain'
   }
 };
@@ -2004,7 +2062,7 @@ function modalPembagian(listSantri, kode) {
   const pilih = new Set();          // id santri tercentang
   const nom   = new Map();          // id -> nominal per baris (override nominal global)
   let gNom = 50000, gQ = '', gKelas = '';
-  const autoKet = (tg) => { const [y, m, d] = String(tg || '').split('-'); return `Pembagian Uang Saku ${d} - ${m} - ${y}`; };
+  const autoKet = (tg) => { const [y, m, d] = String(tg || '').split('-'); return `Penarikan Uang Saku ${d} - ${m} - ${y}`; };
   /* nominal OTOMATIS dari kolom "Nominal Pembagian Uang Saku" tiap santri (fallback: nominal default),
      dipatok saldo terakhir — saldo kurang dari nominal = yang terbagi hanya sisa saldonya */
   const autoOf = (s) => { const n = Number(s.nominal_us) || 0; return n > 0 ? n : gNom; };
@@ -7148,8 +7206,7 @@ async function pageRekap() {
    LAPORAN
    ========================================================= */
 async function pageLaporan() {
-  const d = new Date();
-  const awal = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  const awal = thisMonth() + '-01';
   if (!STATE.laporan) STATE.laporan = { dari: awal, sampai: today(), jenis: 'semua' };
   const f = STATE.laporan;
   const [lap, rekap, set] = await Promise.all([
@@ -7256,7 +7313,7 @@ async function pageLaporan() {
   };
   ['l-dari', 'l-sampai', 'l-jenis'].forEach(id => $('#' + id).onchange = apply);
   $('#l-bulan').onclick = () => { STATE.laporan = { dari: awal, sampai: today(), jenis: 'semua' }; pageLaporan(); };
-  $('#l-tahun').onclick = () => { STATE.laporan = { dari: `${d.getFullYear()}-01-01`, sampai: today(), jenis: 'semua' }; pageLaporan(); };
+  $('#l-tahun').onclick = () => { STATE.laporan = { dari: `${tahunAktif()}-01-01`, sampai: today(), jenis: 'semua' }; pageLaporan(); };
   $('#l-ke-cetak').onclick = () => { location.hash = '#/laporan-cetak'; };
   $('#l-csv').onclick = () => exportCsv(lap.transaksi);
 }
@@ -7797,8 +7854,7 @@ ${hal.join('\n')}
 
 /* ---------- halaman pemilih: 11 jenis laporan ---------- */
 async function pageLaporanCetak() {
-  const d = new Date();
-  const awal = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  const awal = thisMonth() + '-01';
   if (!STATE.lapCetak) STATE.lapCetak = { dari: awal, sampai: today() };
   const f = STATE.lapCetak;
   const [set, gj] = await Promise.all([
