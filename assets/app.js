@@ -7993,6 +7993,12 @@ function kwReceiptHTML(x, set) {
       <div class="kw2-no"><span>Nomor Bukti Kas Masuk :</span><strong>${esc(x.no_bkm)}</strong></div>
     </div>
     <div class="kw2-main">
+      <div class="kw2-judul">
+        <span class="kw2-judul-line l"></span>
+        <span class="kw2-judul-txt">KWITANSI</span>
+        <span class="kw2-judul-line r"></span>
+      </div>
+      <div class="kw2-judul-sub">PENERIMAAN</div>
       <div class="kw2-sec">Keterangan dan Rincian</div>
       <table class="kw2-info"><tbody>
         <tr>
@@ -8073,7 +8079,7 @@ async function kwitansiCanvas(x, set) {
   const ARABIC = "'Scheherazade New', 'Traditional Arabic', 'Arabic Typesetting', serif";
 
   /* ---- tinggi isi kwitansi (dihitung dulu) ---- */
-  let h = 66 + 34 + 72;                        // kop + judul section + blok info
+  let h = 66 + 58 + 34 + 72;                    // kop + judul KWITANSI + judul section + blok info
   h += 26 * items.length + 44 + 30;            // rincian + jumlah + terbilang
   if (kek.length) { h += 6 + 30 + 26 + 26 * kek.length + 42; }   // band + rincian + total
   h += 178 + 14;                               // footer (quote + tanda tangan) + padding
@@ -8140,6 +8146,29 @@ async function kwitansiCanvas(x, set) {
   kotak(0, 63, W, 3, HIJAU2);            /* aksen tipis di bawah kop */
 
   let y = 66;
+
+  /* ---------- judul KWITANSI elegan: huruf renggang + garis + ornamen belah ketupat ---------- */
+  {
+    const judulKw = 'KWITANSI', spK = 5.5;
+    const fK = { bold: true, size: 25, font: "Georgia, 'Times New Roman', Times, serif" };
+    setFont(fK);
+    let wKw = 0;
+    for (const c of judulKw) wKw += g.measureText(c).width + spK;
+    wKw -= spK;
+    const cxx = x0 + wid / 2, lineY = y + 26;
+    const dL = cxx - wKw / 2 - 14, dR = cxx + wKw / 2 + 14;
+    const diamond = (dx, dy, s) => { g.save(); g.translate(dx, dy); g.rotate(Math.PI / 4); g.fillStyle = HIJAU; g.fillRect(-s / 2, -s / 2, s, s); g.restore(); };
+    garis(x0 + 8, lineY, dL - 5, lineY, 2, HIJAU);
+    garis(dR + 5, lineY, xEnd - 8, lineY, 2, HIJAU);
+    diamond(dL, lineY, 7);
+    diamond(dR, lineY, 7);
+    setFont({ ...fK, align: 'left', color: HIJAU });
+    let tx = cxx - wKw / 2;
+    for (const c of judulKw) { g.fillText(c, tx, lineY + 9); tx += g.measureText(c).width + spK; }
+    setFont({ bold: true, size: 10.5, align: 'center', color: TEKS2 });
+    txt('P E N E R I M A A N', cxx, y + 54, { bold: true, size: 10.5, align: 'center', color: TEKS2 });
+    y += 58;
+  }
 
   /* ---------- judul section (dihiasi garis tipis di kedua sisi) ---------- */
   const judul = 'Keterangan dan Rincian';

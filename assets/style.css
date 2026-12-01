@@ -670,11 +670,32 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 .kw2-no span { font-size: 12px; color: #cfe3d2; }
 .kw2-no strong { font-size: 19px; }
 
+/* --- judul KWITANSI elegan (BKM - di bawah kop) --- */
+.kw2-judul { display: grid; grid-template-columns: minmax(24px, 1fr) auto minmax(24px, 1fr); align-items: center; gap: 16px; padding: 16px 22px 0; }
+.kw2-judul-txt {
+  font-family: Georgia, 'Times New Roman', Times, serif;
+  font-weight: 700; font-size: 25px; line-height: 1;
+  letter-spacing: .4em; text-indent: .4em;      /* text-indent menyeimbangkan spasi ekor */
+  color: var(--k-h1); white-space: nowrap;
+}
+.kw2-judul-line { height: 2px; background: var(--k-h1); position: relative; }
+.kw2-judul-line::after {                 /* belah ketupat di ujung yang menghadap teks */
+  content: ""; position: absolute; top: 50%; width: 7px; height: 7px;
+  background: var(--k-h1); transform: translateY(-50%) rotate(45deg);
+}
+.kw2-judul-line.l::after { right: -3px; }
+.kw2-judul-line.r::after { left: -3px; }
+.kw2-judul-sub {
+  text-align: center; font-size: 10.5px; font-weight: 700;
+  letter-spacing: .52em; text-indent: .52em; color: var(--k-ink2);
+  margin-top: 3px;
+}
+
 /* --- isi --- */
 .kw2-sec {
   display: flex; align-items: center; gap: 14px;
   font-weight: 800; font-size: 14.5px; letter-spacing: .3px; color: var(--k-h1);
-  padding: 16px 20px 8px;
+  padding: 10px 20px 8px;
 }
 .kw2-sec::before, .kw2-sec::after { content: ""; flex: 1 1 auto; height: 1px; }
 .kw2-sec::before { background: linear-gradient(90deg, transparent, var(--k-line)); }
