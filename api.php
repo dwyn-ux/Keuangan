@@ -4480,8 +4480,11 @@ if ($p === 'kaskus-keluar') {
  * KREDITUR — nama kreditur + rekap hutang:
  *   total MASUK dari akun pemasukan "Hutang"
  *   total KELUAR dari akun pengeluaran "Biaya Angsuran Hutang"
- * GET    p=kreditur&dari=&sampai=          → {list[], riwayat[], total_masuk, total_keluar, sisa, akun_masuk, akun_keluar}
- * POST   p=kreditur {nama, catatan?}       → tambah nama kreditur
+ *   SALDO AWAL HUTANG per kreditur (pinjaman yang sudah ada sebelum aplikasi dipakai)
+ *   → sisa/saldo hutang = saldo_awal + masuk − keluar
+ * GET    p=kreditur&dari=&sampai=          → {list[], riwayat[], total_masuk, total_keluar, saldo_awal, sisa, akun_masuk, akun_keluar}
+ * POST   p=kreditur {nama, catatan?, saldo_awal?} → tambah nama kreditur
+ * PUT    p=kreditur {id, saldo_awal}       → ubah saldo awal hutang satu kreditur (boleh minus)
  * DELETE p=kreditur&id=KRE-00001           → hapus nama kreditur
  * ========================================================= */
 if ($p === 'kreditur') {
@@ -4496,10 +4499,11 @@ if ($p === 'kreditur') {
         $list = [];
         foreach (($db['kreditur'] ?? []) as $k) {
             $list[] = [
-                'id'      => (string)($k['id'] ?? ''),
-                'nama'    => (string)($k['nama'] ?? ''),
-                'catatan' => (string)($k['catatan'] ?? ''),
-                'dibuat'  => (string)($k['dibuat'] ?? ''),
+                'id'         => (string)($k['id'] ?? ''),
+                'nama'       => (string)($k['nama'] ?? ''),
+                'catatan'    => (string)($k['catatan'] ?? ''),
+                'saldo_awal' => (float)($k['saldo_awal'] ?? 0),   /* saldo awal hutang — pinjaman s/d sebelum periode */
+                'dibuat'     => (string)($k['dibuat'] ?? ''),
             ];
         }
         /* daftar ringan utk datalist form Jurnal Kas — tanpa rekap & riwayat */
@@ -4580,12 +4584,15 @@ if ($p === 'kreditur') {
             if ($r['arah'] === 'masuk') { $tanpa[$kn]['masuk'] += $r['nominal']; }
             else                        { $tanpa[$kn]['keluar'] += $r['nominal']; }
         }
+        $totAwal = 0.0;
         foreach ($list as &$k) {
             $r = $rekap[$k['id']];
             $k['total_masuk']  = $r['masuk'];
             $k['total_keluar'] = $r['keluar'];
-            $k['sisa']         = $r['masuk'] - $r['keluar'];
+            /* saldo hutang = saldo awal + pinjaman masuk − angsuran keluar */
+            $k['sisa']         = $k['saldo_awal'] + $r['masuk'] - $r['keluar'];
             $k['jumlah']       = $r['jumlah'];
+            $totAwal          += $k['saldo_awal'];
         }
         unset($k);
         $tanpa = array_values($tanpa);
@@ -4598,7 +4605,8 @@ if ($p === 'kreditur') {
             'akun_keluar'       => $akunKeluar,
             'total_masuk'       => $totalMasuk,
             'total_keluar'      => $totalKeluar,
-            'sisa'              => $totalMasuk - $totalKeluar,
+            'saldo_awal'        => $totAwal,
+            'sisa'              => $totAwal + $totalMasuk - $totalKeluar,
             'jumlah_transaksi'  => count($riwayat),
             'list'              => $list,
             'tanpa'             => $tanpa,
@@ -4610,19 +4618,45 @@ if ($p === 'kreditur') {
         $nama    = trim((string)($body['nama'] ?? ''));
         $catatan = trim((string)($body['catatan'] ?? ''));
         if ($nama === '') { fail('Nama kreditur wajib diisi'); }
+        /* saldo awal hutang — pinjaman yang sudah berjalan sebelum aplikasi dipakai (boleh minus) */
+        $saldoAwal = 0.0;
+        if (array_key_exists('saldo_awal', $body) && $body['saldo_awal'] !== '' && $body['saldo_awal'] !== null) {
+            if (!is_numeric($body['saldo_awal'])) { fail('Saldo awal hutang harus angka'); }
+            $saldoAwal = (float)$body['saldo_awal'];
+        }
         if (!isset($db['kreditur']) || !is_array($db['kreditur'])) { $db['kreditur'] = []; }
         foreach ($db['kreditur'] as $k) {
             if (strcasecmp((string)($k['nama'] ?? ''), $nama) === 0) { fail('Nama kreditur sudah ada', 409); }
         }
         $k = [
-            'id'      => uid($db, 'kreditur'),
-            'nama'    => $nama,
-            'catatan' => $catatan,
-            'dibuat'  => date('c'),
+            'id'         => uid($db, 'kreditur'),
+            'nama'       => $nama,
+            'catatan'    => $catatan,
+            'saldo_awal' => $saldoAwal,
+            'dibuat'     => date('c'),
         ];
         $db['kreditur'][] = $k;
         db_save($db);
         out($k, 201);
+    }
+
+    if ($method === 'PUT') {
+        $kidU = trim((string)($body['id'] ?? ''));
+        if ($kidU === '') { fail('id kreditur wajib diisi'); }
+        if (!array_key_exists('saldo_awal', $body)) { fail('saldo_awal wajib diisi'); }
+        if (!is_numeric($body['saldo_awal'])) { fail('Saldo awal hutang harus angka'); }
+        $v    = (float)$body['saldo_awal'];
+        $ada  = false;
+        /* foreach by-reference HARUS lewat variabel — ($db['kreditur'] ?? []) menyalin array,
+           edit-nya hilang & db_save menyimpan data lama (PUT tampak sukses padahal tidak tersimpan) */
+        if (!isset($db['kreditur']) || !is_array($db['kreditur'])) { $db['kreditur'] = []; }
+        foreach ($db['kreditur'] as &$kU) {
+            if ((string)($kU['id'] ?? '') === $kidU) { $kU['saldo_awal'] = $v; $ada = true; break; }
+        }
+        unset($kU);
+        if (!$ada) { fail('Kreditur tidak ditemukan', 404); }
+        db_save($db);
+        out(['id' => $kidU, 'saldo_awal' => $v]);
     }
 
     if ($method === 'DELETE' && $id) {

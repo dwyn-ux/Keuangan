@@ -3280,6 +3280,9 @@ async function pageKreditur() {
     ? `${f.dari ? tglLabel(f.dari) : 'Awal'} s/d ${f.sampai ? tglLabel(f.sampai) : 'Sekarang'}`
     : 'Seluruh periode';
   const sisa = Number(data.sisa) || 0;
+  /* total saldo awal hutang seluruh kreditur terdaftar pada filter ini */
+  const totAwal = list.reduce((a, k) => a + (Number(k.saldo_awal) || 0), 0);
+  const ringkasSisa = `saldo awal ${fmt(totAwal)} + masuk − keluar`;
 
   const theadRiwayat = (adaKred) => `<thead><tr><th class="num">NO</th><th>Tanggal</th><th>No BKM/BKK</th><th>Arah</th><th>Akun</th>${adaKred ? '<th>Kreditur</th>' : ''}<th>Keterangan</th><th class="num">Nominal</th></tr></thead>`;
   const barisRiwayat = (adaKred) => rows.map((r, i) => `
@@ -3315,12 +3318,13 @@ async function pageKreditur() {
   if (kr) {
     /* ===== laporan mutasi & rekap satu kreditur ===== */
     const dSisa = Number(kr.sisa) || 0;
+    const dAwal = Number(kr.saldo_awal) || 0;
     $('#content').innerHTML = `
     <div class="print-head">
       <h2>${esc(set.nama_pesantren)}</h2>
       <p>${esc(set.alamat)}</p>
       <p><strong>LAPORAN MUTASI KREDITUR — ${esc(kr.nama)}</strong> — ${periodeTxt} (TA ${esc(set.tahun_ajaran)})</p>
-      <p>Pinjaman Masuk (${esc(data.akun_masuk)}) ${fmt(data.total_masuk)} • Angsuran Dibayar (${esc(data.akun_keluar)}) ${fmt(data.total_keluar)} • <strong>Sisa ${fmt(sisa)}</strong></p>
+      <p>Saldo Awal ${fmt(dAwal)} • Pinjaman Masuk (${esc(data.akun_masuk)}) ${fmt(data.total_masuk)} • Angsuran Dibayar (${esc(data.akun_keluar)}) ${fmt(data.total_keluar)} • <strong>Sisa ${fmt(sisa)}</strong></p>
     </div>
 
     <div class="card no-print">
@@ -3333,8 +3337,11 @@ async function pageKreditur() {
     <div class="grid grid-4">
       <div class="stat masuk"><div class="stat-ico">⬆️</div><div class="stat-label">Pinjaman Masuk — ${esc(data.akun_masuk)}</div><div class="stat-value" style="font-size:19px">${fmt(data.total_masuk)}</div><div class="stat-sub">${rows.filter(r => r.arah === 'masuk').length} transaksi</div></div>
       <div class="stat keluar"><div class="stat-ico">⬇️</div><div class="stat-label">Angsuran Dibayar — ${esc(data.akun_keluar)}</div><div class="stat-value" style="font-size:19px">${fmt(data.total_keluar)}</div><div class="stat-sub">${rows.filter(r => r.arah === 'keluar').length} transaksi</div></div>
-      <div class="stat saldo"><div class="stat-ico">💰</div><div class="stat-label">Sisa Tagihan</div><div class="stat-value ${dSisa < 0 ? 'neg' : ''}" style="font-size:19px">${fmt(dSisa)}</div><div class="stat-sub">masuk − keluar</div></div>
-      <div class="stat iuran"><div class="stat-ico">🧾</div><div class="stat-label">Jumlah Transaksi</div><div class="stat-value">${rows.length}</div><div class="stat-sub">pada periode ini</div></div>
+      <div class="stat saldo"><div class="stat-ico">💰</div><div class="stat-label">Saldo Hutang (Sisa)</div><div class="stat-value ${dSisa < 0 ? 'neg' : ''}" style="font-size:19px">${fmt(dSisa)}</div><div class="stat-sub">saldo awal + masuk − keluar</div></div>
+      <div class="stat iuran"><div class="stat-ico">🧾</div><div class="stat-label">Saldo Awal Hutang</div>
+        <div class="stat-value" style="font-size:19px"><input type="number" class="kr-saldo" data-id="${esc(kr.id)}" value="${dAwal}" step="any"
+          style="width:100%;padding:4px 6px;font-size:16px;font-weight:700;text-align:right" title="Pinjaman yang sudah berjalan sebelum aplikasi dipakai — boleh 0 atau minus, ikut menambah saldo hutang"></div>
+        <div class="stat-sub">bisa diubah — ${rows.length} transaksi pada periode</div></div>
     </div>
 
     ${filters}
@@ -3350,14 +3357,14 @@ async function pageKreditur() {
       <h2>${esc(set.nama_pesantren)}</h2>
       <p>${esc(set.alamat)}</p>
       <p><strong>LAPORAN KREDITUR</strong> — ${periodeTxt} (TA ${esc(set.tahun_ajaran)})</p>
-      <p>Total Masuk (${esc(data.akun_masuk)}) ${fmt(data.total_masuk)} • Total Keluar (${esc(data.akun_keluar)}) ${fmt(data.total_keluar)} • <strong>Sisa ${fmt(sisa)}</strong></p>
+      <p>Saldo Awal ${fmt(totAwal)} • Total Masuk (${esc(data.akun_masuk)}) ${fmt(data.total_masuk)} • Total Keluar (${esc(data.akun_keluar)}) ${fmt(data.total_keluar)} • <strong>Sisa ${fmt(sisa)}</strong></p>
     </div>
 
     <div class="grid grid-4">
       <div class="stat masuk"><div class="stat-ico">⬆️</div><div class="stat-label">Total Masuk — ${esc(data.akun_masuk)}</div><div class="stat-value" style="font-size:19px">${fmt(data.total_masuk)}</div><div class="stat-sub">kas masuk dari akun hutang</div></div>
       <div class="stat keluar"><div class="stat-ico">⬇️</div><div class="stat-label">Total Keluar — ${esc(data.akun_keluar)}</div><div class="stat-value" style="font-size:19px">${fmt(data.total_keluar)}</div><div class="stat-sub">angsuran hutang yang dibayar</div></div>
-      <div class="stat saldo"><div class="stat-ico">💰</div><div class="stat-label">Sisa Kreditur</div><div class="stat-value ${sisa < 0 ? 'neg' : ''}" style="font-size:19px">${fmt(sisa)}</div><div class="stat-sub">masuk − keluar</div></div>
-      <div class="stat iuran"><div class="stat-ico">🤝</div><div class="stat-label">Jumlah Kreditur</div><div class="stat-value">${list.length}</div><div class="stat-sub">nama terdaftar</div></div>
+      <div class="stat iuran"><div class="stat-ico">🧾</div><div class="stat-label">Saldo Awal Hutang</div><div class="stat-value" style="font-size:19px">${fmt(totAwal)}</div><div class="stat-sub">${list.length} kreditur · pinjaman sebelum aplikasi</div></div>
+      <div class="stat saldo"><div class="stat-ico">💰</div><div class="stat-label">Saldo Hutang (Sisa)</div><div class="stat-value ${sisa < 0 ? 'neg' : ''}" style="font-size:19px">${fmt(sisa)}</div><div class="stat-sub">${ringkasSisa}</div></div>
     </div>
 
     <div class="card mt no-print">
@@ -3365,6 +3372,7 @@ async function pageKreditur() {
       <div class="card-pad">
         <div class="entry-grid">
           <div class="field grow"><label>Nama Kreditur</label><input id="kr-nama" placeholder="mis. H. Abdullah / Bank BRI / Toko Bangunan Jaya" autocomplete="off"></div>
+          <div class="field grow"><label>Saldo Awal Hutang (Rp)</label><input type="number" id="kr-saldo-awal" step="any" placeholder="0" autocomplete="off"><span class="hint">pinjaman s/d sebelum aplikasi dipakai — boleh minus, 0 jika tidak ada</span></div>
           <div class="field grow"><label>Catatan (opsional)</label><input id="kr-catatan" placeholder="mis. no. HP, alamat, atau keterangan lain" autocomplete="off"></div>
           <div class="field field-btn"><label>&nbsp;</label>
             <div class="flex"><button class="btn btn-primary" id="kr-tambah">✔ Simpan Kreditur</button></div>
@@ -3374,12 +3382,13 @@ async function pageKreditur() {
       ${list.length ? `
       <div class="card-head" style="border-top:1px solid var(--border)"><h3>Rekap Kreditur (${list.length})</h3><span class="muted">klik <strong>Mutasi</strong> untuk laporan transaksi per kreditur</span></div>
       <div class="table-wrap"><table>
-        <thead><tr><th class="num">NO</th><th>Nama Kreditur</th><th>Catatan</th><th class="num">Pinjaman Masuk</th><th class="num">Angsuran Keluar</th><th class="num">Sisa</th><th class="num">Trx</th><th class="num">Ditambahkan</th><th></th></tr></thead>
+        <thead><tr><th class="num">NO</th><th>Nama Kreditur</th><th>Catatan</th><th class="num">Saldo Awal</th><th class="num">Pinjaman Masuk</th><th class="num">Angsuran Keluar</th><th class="num">Sisa</th><th class="num">Trx</th><th class="num">Ditambahkan</th><th></th></tr></thead>
         <tbody>${list.map((kk, i) => `
           <tr>
             <td class="num muted">${i + 1}</td>
             <td><strong>${esc(kk.nama)}</strong></td>
             <td>${kk.catatan ? esc(kk.catatan) : '<span class="muted">—</span>'}</td>
+            <td class="num">${fmt(kk.saldo_awal || 0)}</td>
             <td class="num pos">${fmt(kk.total_masuk || 0)}</td>
             <td class="num neg">${fmt(kk.total_keluar || 0)}</td>
             <td class="num ${Number(kk.sisa) < 0 ? 'neg' : 'pos'}"><strong>${fmt(kk.sisa || 0)}</strong></td>
@@ -3422,6 +3431,23 @@ async function pageKreditur() {
 
   const kembali = $('#kr-back');
   if (kembali) kembali.onclick = () => { STATE.kreditur = { dari: f.dari, sampai: f.sampai }; pageKreditur(); };
+
+  /* saldo awal hutang per kreditur — simpan saat input diubah (blur / Enter) */
+  $$('.kr-saldo').forEach(inp => {
+    const simpan = async () => {
+      const v = Number(inp.value);
+      if (!isFinite(v)) return toast('Saldo awal harus angka', 'error');
+      inp.disabled = true;
+      try {
+        await API.put('/api/kreditur', { id: inp.dataset.id, saldo_awal: v });
+        toast('Saldo awal hutang disimpan');
+        pageKreditur();
+      } catch (e) { toast(e.message, 'error'); inp.disabled = false; }
+    };
+    inp.onchange = simpan;
+    inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); simpan(); } };
+  });
+
   $$('[data-krlihat]').forEach(b => b.onclick = () => {
     STATE.kreditur = Object.assign({}, STATE.kreditur, { detail: b.dataset.krlihat });
     pageKreditur();
@@ -3439,10 +3465,13 @@ async function pageKreditur() {
   const simpanKreditur = async () => {
     const nama = $('#kr-nama').value.trim();
     if (!nama) return toast('Nama kreditur wajib diisi', 'error');
+    const saRaw = $('#kr-saldo-awal').value.trim();
+    const saldoAwal = saRaw === '' ? 0 : Number(saRaw);
+    if (!isFinite(saldoAwal)) return toast('Saldo awal harus angka', 'error');
     const btn = $('#kr-tambah');
     btn.disabled = true;
     try {
-      await API.post('/api/kreditur', { nama, catatan: $('#kr-catatan').value.trim() });
+      await API.post('/api/kreditur', { nama, catatan: $('#kr-catatan').value.trim(), saldo_awal: saldoAwal });
       toast('Kreditur "' + nama + '" tersimpan');
       pageKreditur();
     } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
@@ -3465,6 +3494,7 @@ async function pageKreditur() {
         ['Periode', periodeTxt],
         ['Akun Pinjaman', data.akun_masuk, 'Total', data.total_masuk],
         ['Akun Angsuran', data.akun_keluar, 'Total', data.total_keluar],
+        ['Saldo Awal', Number(kr.saldo_awal) || 0],
         ['Sisa', sisa],
         [],
         ['NO', 'TANGGAL', 'NO BKM/BKK', 'ARAH', 'AKUN', 'KETERANGAN', 'NOMINAL'],
@@ -3475,10 +3505,11 @@ async function pageKreditur() {
       ['LAPORAN KREDITUR', periodeTxt],
       ['Akun Masuk', data.akun_masuk, 'Total Masuk', data.total_masuk],
       ['Akun Keluar', data.akun_keluar, 'Total Keluar', data.total_keluar],
+      ['Saldo Awal', totAwal],
       ['Sisa', sisa],
       [],
-      ['NO', 'NAMA KREDITUR', 'CATATAN', 'PINJAMAN MASUK', 'ANGSURAN KELUAR', 'SISA', 'TRX', 'DITAMBAHKAN'],
-      ...list.map((kk, i) => [i + 1, kk.nama, kk.catatan, kk.total_masuk, kk.total_keluar, kk.sisa, kk.jumlah, kk.dibuat]),
+      ['NO', 'NAMA KREDITUR', 'CATATAN', 'SALDO AWAL', 'PINJAMAN MASUK', 'ANGSURAN KELUAR', 'SISA', 'TRX', 'DITAMBAHKAN'],
+      ...list.map((kk, i) => [i + 1, kk.nama, kk.catatan, kk.saldo_awal || 0, kk.total_masuk, kk.total_keluar, kk.sisa, kk.jumlah, kk.dibuat]),
       ...(tanpa.length ? [[], ['NAMA BELUM TERDAFTAR', 'MASUK', 'ANGSURAN', 'TRX'],
         ...tanpa.map(t => [t.nama, t.masuk, t.keluar, t.jumlah])] : []),
       [],

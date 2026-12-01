@@ -906,6 +906,8 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
   .print-head h2 { font-size: 17px; }
   .print-head p { font-size: 12px; }
   th, td { padding: 6px 8px; font-size: 11px; }
+  /* input Saldo Awal Hutang (kartu mutasi kreditur) — cetak jadi teks polos */
+  input.kr-saldo { border: none !important; background: transparent !important; -webkit-appearance: none; appearance: none; padding: 0 !important; box-shadow: none !important; }
   thead th { background: #eee !important; -webkit-print-color-adjust: exact; }
   .kw-grid { grid-template-columns: 1fr !important; }
   .kw-receipt { border: none; padding: 0; break-inside: avoid; }
