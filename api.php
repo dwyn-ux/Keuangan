@@ -462,7 +462,8 @@ function auth_publik(string $p, string $method, ?string $act, array $body): bool
     }
     if ($p === 'kwitansi') {
         if ($method === 'GET' && in_array($act, ['antre', 'gambar'], true)) { return true; }   // token bot dicek di handler
-        if ($method === 'POST' && in_array((string)($body['act'] ?? ''), ['selesai', 'gagal'], true)) { return true; }
+        /* 'ulang' = bot mengembalikan pesan gagal-koneksi ke antre (token dicek di handler) */
+        if ($method === 'POST' && in_array((string)($body['act'] ?? ''), ['selesai', 'gagal', 'ulang'], true)) { return true; }
         if ($method === 'GET' && ($act === null || $act === '')) { return true; }             // bootstrap token bot (daftar disensor)
         return false;
     }
@@ -5079,6 +5080,30 @@ if ($p === 'kwitansi') {
     /* ---------- antrean utk bot ---------- */
     if ($method === 'GET' && $actG === 'antre') {
         if (!wa_token_ok($db, (string)($_GET['token'] ?? ''))) { fail('Token tidak valid', 401); }
+
+        /* pemulihan: baris 'proses' yang tertinggal (bot crash/mat di tengah kirim —
+           tidak sempat lapor selesai/gagal) dikembalikan ke 'antre' setelah 2 menit,
+           atau jadi 'gagal' bila sudah 5 percobaan. Tanpa ini pesan nyangkut selamanya
+           karena antre hanya mengambil status 'antre'. */
+        $nowX  = time();
+        $pulih = false;
+        foreach ($db['antre_wa'] as $iX => $itX) {
+            if ((string)($itX['status'] ?? '') !== 'proses') { continue; }
+            $tgX = (int)strtotime((string)($itX['dikirim'] ?? ''));
+            if ($tgX > 0 && ($nowX - $tgX) < 120) { continue; }          // masih diproses bot — biarkan
+            $cobaX = (int)($itX['percobaan'] ?? 0);
+            if ($cobaX >= 5) {
+                $db['antre_wa'][$iX]['status']  = 'gagal';
+                $db['antre_wa'][$iX]['catatan'] = 'Gagal setelah 5 percobaan (kirim terputus)';
+                $db['antre_wa'][$iX]['selesai'] = date('c');
+            } else {
+                $db['antre_wa'][$iX]['status']  = 'antre';
+                $db['antre_wa'][$iX]['catatan'] = 'Diantre ulang — bot terputus saat mengirim';
+                $db['antre_wa'][$iX]['selesai'] = '';
+            }
+            $pulih = true;
+        }
+
         $kirim = [];
         foreach ($db['antre_wa'] as $i => $it) {
             if ((string)($it['status'] ?? '') !== 'antre') { continue; }
@@ -5096,7 +5121,7 @@ if ($p === 'kwitansi') {
             }
             $kirim[] = $it;
         }
-        if ($kirim) { db_save($db); }
+        if ($kirim || $pulih) { db_save($db); }
         out(['list' => $kirim]);
     }
 
@@ -5207,17 +5232,57 @@ if ($p === 'kwitansi') {
         out(['ok' => true, 'antre' => $item], 201);
     }
 
-    /* ---------- penanda bot: selesai / gagal ---------- */
-    if ($method === 'POST' && ($actB === 'selesai' || $actB === 'gagal')) {
+    /* ---------- penanda bot: selesai / gagal / ulang ---------- */
+    if ($method === 'POST' && ($actB === 'selesai' || $actB === 'gagal' || $actB === 'ulang')) {
         if (!wa_token_ok($db, (string)($body['token'] ?? ''))) { fail('Token tidak valid', 401); }
         $idx = null;
         foreach ($db['antre_wa'] as $i => $it) { if ((string)$it['id'] === (string)($body['id'] ?? '')) { $idx = $i; break; } }
         if ($idx === null) { fail('Antrean tidak ditemukan', 404); }
+
+        if ($actB === 'ulang') {
+            /* kirim gagal karena koneksi WhatsApp (bukan nomor salah) -> kembali 'antre'.
+               Dibatasi 5 percobaan supaya tidak muter selamanya bila sambungannya rusak. */
+            $coba = (int)($db['antre_wa'][$idx]['percobaan'] ?? 0);
+            if ($coba >= 5) {
+                $db['antre_wa'][$idx]['status']  = 'gagal';
+                $db['antre_wa'][$idx]['catatan'] = trim((string)($body['pesan'] ?? '')) !== '' ? trim((string)($body['pesan'] ?? '')) : 'Gagal setelah 5 percobaan';
+                $db['antre_wa'][$idx]['selesai'] = date('c');
+                db_save($db);
+                out(['ok' => true, 'status' => 'gagal', 'percobaan' => $coba]);
+            }
+            $db['antre_wa'][$idx]['status']    = 'antre';
+            $db['antre_wa'][$idx]['catatan']   = trim((string)($body['pesan'] ?? ''));
+            $db['antre_wa'][$idx]['selesai']   = '';        // masih menunggu kirim
+            $db['antre_wa'][$idx]['percobaan'] = $coba;     // percobaan sudah dihitung saat diambil bot
+            db_save($db);
+            out(['ok' => true, 'status' => 'antre', 'percobaan' => $coba]);
+        }
+
         $db['antre_wa'][$idx]['status'] = $actB === 'selesai' ? 'terkirim' : 'gagal';
         $db['antre_wa'][$idx]['catatan'] = trim((string)($body['pesan'] ?? ''));
         $db['antre_wa'][$idx]['selesai'] = date('c');
         db_save($db);
         out(['ok' => true, 'status' => $db['antre_wa'][$idx]['status']]);
+    }
+
+    /* ---------- kirim ulang dari Riwayat Kirim (admin, sesi login) ---------- */
+    if ($method === 'POST' && $actB === 'kirim-ulang') {
+        if (!$SESI) { fail('Sesi berakhir — silakan login kembali', 401); }
+        $idU = trim((string)($body['id'] ?? ''));
+        if ($idU === '') { fail('id antrean wajib diisi'); }
+        $idxU = null;
+        foreach ($db['antre_wa'] as $iU => $itU) { if ((string)$itU['id'] === $idU) { $idxU = $iU; break; } }
+        if ($idxU === null) { fail('Antrean tidak ditemukan', 404); }
+        $stU = (string)($db['antre_wa'][$idxU]['status'] ?? '');
+        if ($stU === 'terkirim') { fail('Sudah pernah terkirim — buat antrean baru lewat tombol Antre ke Bot'); }
+        if ($stU === 'proses')   { fail('Masih diproses bot — tunggu beberapa detik lalu muat ulang'); }
+        /* kirim ulang = kesempatan baru: percobaan direset supaya batas 5 berlaku lagi */
+        $db['antre_wa'][$idxU]['status']    = 'antre';
+        $db['antre_wa'][$idxU]['percobaan'] = 0;
+        $db['antre_wa'][$idxU]['selesai']   = '';
+        $db['antre_wa'][$idxU]['catatan']   = 'Diantre ulang dari riwayat';
+        db_save($db);
+        out(['ok' => true, 'status' => 'antre']);
     }
 
     fail('Method tidak diizinkan', 405);

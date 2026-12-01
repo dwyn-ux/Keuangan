@@ -8928,7 +8928,7 @@ async function pageKwitansi() {
       const r = await API.get('/api/kwitansi?act=riwayat');
       const rl = Array.isArray(r.list) ? r.list : [];
       box.innerHTML = rl.length ? `<table>
-        <thead><tr><th>Dibuat</th><th>Dokumen</th><th>Nama</th><th>No HP</th><th>Status</th><th>Catatan</th></tr></thead>
+        <thead><tr><th>Dibuat</th><th>Dokumen</th><th>Nama</th><th>No HP</th><th>Status</th><th>Catatan</th><th></th></tr></thead>
         <tbody>${rl.map(a => `<tr>
           <td class="nowrap">${a.dibuat ? tglLabel(String(a.dibuat).slice(0, 10)) : '-'} <span class="muted">${String(a.dibuat || '').slice(11, 16)}</span></td>
           <td class="nowrap"><span class="badge ${a.tipe === 'surat' ? 'sebagian' : 'lunas'}">${a.tipe === 'surat' ? 'Surat' : 'Kwitansi'}</span><br><strong>${esc(a.ref || a.no_bkm || '-')}</strong></td>
@@ -8936,7 +8936,16 @@ async function pageKwitansi() {
           <td class="nowrap">${esc(a.no_hp)}</td>
           <td><span class="badge ${a.status === 'terkirim' ? 'lunas' : a.status === 'gagal' ? 'belum' : 'sebagian'}">${esc(a.status || '-')}</span></td>
           <td class="muted">${esc(a.catatan || '')}</td>
+          <td class="actions">${a.status === 'gagal' || a.status === 'batal' ? `<button class="btn btn-sm" data-kwulang="${esc(a.id)}" title="Masukkan kembali ke antrean kirim">🔁 Kirim ulang</button>` : ''}</td>
         </tr>`).join('')}</tbody></table>` : `<div class="empty"><div class="empty-ico">🕓</div><p>Belum ada riwayat kirim.</p></div>`;
+      $$('[data-kwulang]').forEach(b => b.onclick = async () => {
+        b.disabled = true;
+        try {
+          await API.post('/api/kwitansi', { act: 'kirim-ulang', id: b.dataset.kwulang });
+          toast('Masuk antrean kirim lagi — tunggu beberapa detik lalu muat ulang riwayat');
+          muatRiwayat();
+        } catch (e) { toast(e.message, 'error'); b.disabled = false; }
+      });
     } catch (e) { box.innerHTML = `<div class="empty"><p>${esc(e.message)}</p></div>`; }
   };
   $('#k-riwayat').onclick = () => { $('#kw-riwayat').hidden = false; muatRiwayat(); $('#kw-riwayat').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };

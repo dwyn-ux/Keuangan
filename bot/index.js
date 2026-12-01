@@ -67,6 +67,15 @@ function normHp(hp) {
 let token = '';
 let jalanAntre = false;
 let loginNo = '';
+/* Socket AKTIF dipakai antrean kirim — sengaja lepas dari closure setInterval.
+   Dulu mulaiAntre(sock) mengunci socket pertama (flag jalanAntre menolak panggilan
+   berikutnya), sehingga setelah reconnect antrean masih mengirim lewat socket lama
+   yang sudah mati -> "Connection Closed" padahal panel aplikasi menampilkan tersambung
+   (socket baru). kini: start() selalu menulis sockAktif, interval membaca terbaru. */
+let sockAktif = null;
+let sambung = false;      // true saat connection === 'open'
+let jalanPollKode = false;
+let timerMulai = null;    // jadwal start() ulang — dicegah menumpuk bila 'close' berulang
 
 /* key utk server status (X-WA-Key) — kosong = server status terbuka */
 const KEY = String(process.env.WA_KEY || process.env.STATUS_KEY || KONFIG.wa_key || KONFIG.status_key || '');
@@ -99,11 +108,23 @@ function jalankanStatusServer() {
 }
 
 /* ---------- kirim kwitansi dari antrean (poll tiap 5 detik) ---------- */
-function mulaiAntre(sock) {
+/* Koneksi sedang mati saat ini — jangan tarik antrean (item jadi 'proses' lalu
+   gagal terus). Cek sambung + socket masih punya user. */
+function siapKirim() {
+  return !!(sambung && sockAktif && sockAktif.user);
+}
+/* Error koneksi sementara (bukan penolakan permanen) -> layak dicoba ulang */
+function koneksiSementara(e) {
+  const m = String((e && e.message) || e || '');
+  /* sengaja TIDAK mencakup penolakan permanen: not-authorized, forbidden, blocked,
+     bad-mac (sesi rusak) — itu tetap 'gagal' langsung */
+  return /connection (closed|lost|terminated)|socket|timeout|timed out|econn|epipe|not opened|stream end|websocket|closed|rate[- ]?overlimit|too many|too often/i.test(m);
+}
+function mulaiAntre() {
   if (jalanAntre) return;
   jalanAntre = true;
   setInterval(async () => {
-    if (!sock.user) return;
+    if (!siapKirim()) return;
     if (!token) {                                              // token belum ada / ditolak server — ambil ulang
       try { token = (await api({ p: 'kwitansi', limit: '1' })).token || ''; }
       catch (e) { return; }
@@ -116,6 +137,14 @@ function mulaiAntre(sock) {
       return;                                                        // server sibuk/matikan — coba lagi nanti
     }
     for (const it of (r.list || [])) {
+      /* koneksi putus di tengah antrean -> kembalikan SEMUA sisa item ke antre
+         (bukan ditandai gagal); kalau bot tiba-tiba mati, server tetap memulihkan
+         baris 'proses' setelah 2 menit) */
+      if (!siapKirim()) {
+        try { await api({ p: 'kwitansi' }, { act: 'ulang', token, id: it.id, pesan: 'Koneksi WhatsApp terputus — diantre ulang' }); }
+        catch (e2) {}
+        continue;
+      }
       try {
         const jid = normHp(it.no_hp) + '@s.whatsapp.net';
         let pesan = { text: String(it.pesan || '') };
@@ -127,13 +156,22 @@ function mulaiAntre(sock) {
             if (buf.length > 100) pesan = { image: buf, caption: String(it.pesan || '') };
           }
         }
-        await sock.sendMessage(jid, pesan);
+        await sockAktif.sendMessage(jid, pesan);
         await api({ p: 'kwitansi' }, { act: 'selesai', token, id: it.id });
         console.log('[kirim] ' + it.no_hp + ' (' + (it.tipe || 'kwitansi') + ' ' + (it.ref || it.no_bkm || '-') + ')');
       } catch (e) {
-        try { await api({ p: 'kwitansi' }, { act: 'gagal', token, id: it.id, pesan: String(e.message || e).slice(0, 200) }); }
-        catch (e2) {}
-        console.error('[gagal] ' + it.no_hp + ': ' + e.message);
+        const coba = Number(it.percobaan) || 0;
+        /* koneksi putus di tengah kirim & masih ada jatah percobaan -> kembalikan
+           ke antre; selain itu (nomor salah, diblokir, dsb) tetap gagal */
+        if (koneksiSementara(e) && coba < 5) {
+          try { await api({ p: 'kwitansi' }, { act: 'ulang', token, id: it.id, pesan: (String(e.message || e).slice(0, 120) + ' — diantre ulang (percobaan ' + (coba + 1) + '/5)') }); }
+          catch (e2) {}
+          console.error('[tunda] ' + it.no_hp + ': ' + e.message + ' — diantre ulang');
+        } else {
+          try { await api({ p: 'kwitansi' }, { act: 'gagal', token, id: it.id, pesan: String(e.message || e).slice(0, 200) }); }
+          catch (e2) {}
+          console.error('[gagal] ' + it.no_hp + ': ' + e.message);
+        }
       }
     }
   }, 5000);
@@ -142,10 +180,14 @@ function mulaiAntre(sock) {
 /* ---------- pairing code: aplikasi minta nomor -> bot minta kode resmi ke WhatsApp ---------- */
 let lastMintakode = 0;
 let tungguUlang = 0;
-function mulaiPollKode(sock) {
+function mulaiPollKode() {
+  if (jalanPollKode) return;                  // jangan tumpuk interval tiap reconnect
+  jalanPollKode = true;
   setInterval(async () => {
-    if (sock.user) return;                                  // sudah login — tak perlu kode
-    if (Date.now() < tungguUlang) return;                   // jeda anti-spam setelah gagal
+    const sock = sockAktif;
+    if (!sock) return;
+    if (sock.user) return;                    // sudah login — tak perlu kode
+    if (Date.now() < tungguUlang) return;     // jeda anti-spam setelah gagal
     let st;
     try { st = await api({ p: 'wa' }); }
     catch (e) { return; }
@@ -194,11 +236,18 @@ async function start() {
     browser: ['Keuangan Pondok', 'Chrome', '1.0.0']
   });
 
+  /* socket terbaru yang dipakai antrean kirim & poll kode pairing */
+  sockAktif = sock;
+  sambung = false;
+
   sock.ev.on('creds.update', saveCreds);
-  mulaiPollKode(sock);
+  mulaiPollKode();
 
   sock.ev.on('connection.update', async (u) => {
     const { connection, lastDisconnect, qr } = u;
+    /* event dari socket LAMA (sudah diganti start() ulang) — abaikan supaya
+       status/login tidak ditimpa oleh socket yang sudah mati */
+    if (sock !== sockAktif) return;
 
     if (qr) {
       console.log('[qr] QR baru diterima — dikirim ke aplikasi (buka menu Pengaturan)');
@@ -209,12 +258,13 @@ async function start() {
     if (connection === 'open') {
       const no = (sock.user && sock.user.id) || '';
       loginNo = no;
+      sambung = true;
       console.log('[open] Tersambung sebagai ' + (sock.user && sock.user.name ? sock.user.name : no));
       try { await api({ p: 'wa' }, { act: 'status', status: 'login', no }); } catch (e) {}
       if (!token) {
         try { token = (await api({ p: 'kwitansi', limit: '1' })).token || ''; } catch (e) {}
       }
-      mulaiAntre(sock);
+      mulaiAntre();
     }
 
     if (connection === 'close') {
@@ -222,15 +272,21 @@ async function start() {
         ? lastDisconnect.error.output.statusCode : 0;
       const keluar = code === DisconnectReason.loggedOut;
       loginNo = '';
+      sambung = false;
       console.log('[close] Terputus (' + code + ')' + (keluar ? ' — sudah keluar' : ' — menyambung ulang…'));
       try { await api({ p: 'wa' }, keluar ? { act: 'logout' } : { act: 'status', status: 'terputus' }); } catch (e) {}
-      if (!keluar) { setTimeout(() => { start().catch(e => console.error(e)); }, 3000); }
+      if (!keluar) {
+        /* satu jadwal start() ulang — 'close' bisa berulang, jangan menumpuk */
+        if (timerMulai) clearTimeout(timerMulai);
+        timerMulai = setTimeout(() => { timerMulai = null; start().catch(e => console.error(e)); }, 3000);
+      }
       else {
         /* logout: hapus kredensial lalu mulai ulang — QR baru muncul tanpa perlu
            restart manual (penting di shared hosting yang tak punya akses terminal) */
         console.log('Sesi keluar — menghapus bot/sesi lalu memulai ulang untuk QR baru…');
         try { fs.rmSync(SEKSI, { recursive: true, force: true }); } catch (e) {}
-        setTimeout(() => { start().catch(e => console.error(e)); }, 1500);
+        if (timerMulai) clearTimeout(timerMulai);
+        timerMulai = setTimeout(() => { timerMulai = null; start().catch(e => console.error(e)); }, 1500);
       }
     }
   });
