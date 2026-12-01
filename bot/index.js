@@ -25,7 +25,7 @@
  *   - mengirim kwitansi/surat tagihan dari antrean kirim -> GET/POST api.php?p=kwitansi
  */
 const makeWASocket = require('@whiskeysockets/baileys').default;
-const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
+const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const fs = require('fs');
 const path = require('path');
@@ -168,8 +168,23 @@ function mulaiPollKode(sock) {
 /* ---------- koneksi WhatsApp ---------- */
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState(SEKSI);
+  /* Versi WhatsApp Web harus terbaru - server WA menolak klien lama dgn 405
+     (client_too_old). fetchLatestWaWebVersion membaca client_revision dari
+     web.whatsapp.com (selalu terbaru); fetchLatestBaileysVersion hanya se-tua
+     commit repo Baileys. Keduanya tak pernah throw - cek isLatest. */
   let version;
-  try { version = (await fetchLatestBaileysVersion()).version; } catch (e) {}
+  try {
+    const r = await fetchLatestWaWebVersion();
+    if (r && r.isLatest && r.version) version = r.version;
+  } catch (e) {}
+  if (!version) {
+    try {
+      const r = await fetchLatestBaileysVersion();
+      if (r && r.isLatest && r.version) version = r.version;
+    } catch (e) {}
+  }
+  if (!version) version = [2, 3000, 1056616254];   /* fallback: versi terukur 2026-12 */
+  console.log('[versi] WhatsApp Web ' + version.join('.'));
 
   const sock = makeWASocket({
     auth: state,
