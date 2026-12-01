@@ -9497,11 +9497,11 @@ async function pagePengaturan() {
         kS ? '<span class="badge bank" title="Akun sistem kas khusus — tidak bisa diubah/dihapus">🔒 sistem</span>' : '',
         (!kS && kT) ? '<span class="badge belum" title="Dipakai pemetaan tagihan iuran — tidak bisa dihapus">🏷️ tagihan</span>' : ''
       ].filter(Boolean).join(' ');
-      /* kolom Saldo Awal hanya di tabel pemasukan — menambah saldo akhir laporan */
+      /* kolom Saldo Awal hanya di tabel pemasukan — menambah saldo akhir laporan (boleh minus = utang/piutang) */
       const kolomSaldo = jenis !== 'masuk' ? '' : (kS
         ? `<td class="muted" style="font-size:12px;white-space:nowrap" title="Saldo awal akun kas khusus diatur per santri pada menu Data Santri">per santri</td>`
-        : `<td style="white-space:nowrap"><input type="number" class="ak-saldo" data-nama="${esc(nama)}" value="${Number(saldoMap[nama]) || 0}" step="any" min="0"
-             style="width:120px;padding:5px 7px" title="Saldo awal akun ini — menambah saldo akhir pada Laporan Saldo &amp; Buku Besar"></td>`);
+        : `<td style="white-space:nowrap"><input type="number" class="ak-saldo" data-nama="${esc(nama)}" value="${Number(saldoMap[nama]) || 0}" step="any"
+             style="width:120px;padding:5px 7px" title="Saldo awal akun ini — boleh minus (utang), menambah/mengurangi saldo akhir pada Laporan Saldo &amp; Buku Besar"></td>`);
       return `<tr>
         <td>${esc(nama)} ${label}</td>
         ${kolomSaldo}
@@ -9524,11 +9524,11 @@ async function pagePengaturan() {
     $$('.ak-saldo').forEach(inp => {
       inp.onchange = async () => {
         const nama = inp.dataset.nama;
-        const v = Math.max(0, Number(inp.value) || 0);
+        const v = Number(inp.value) || 0;          /* boleh minus — saldo awal utang/piutang */
         inp.disabled = true;
         try {
           await API.put('/api/akun', { nama_lama: nama, saldo_awal: v });
-          toast('Saldo awal "' + nama + '" = ' + fmt(v) + ' — menambah saldo akhir laporan');
+          toast('Saldo awal "' + nama + '" = ' + fmt(v) + (v < 0 ? ' (minus — mengurangi saldo akhir laporan)' : ' — menambah saldo akhir laporan'));
           loadAkun();
         } catch (e) { toast(e.message, 'error'); inp.disabled = false; }
       };
