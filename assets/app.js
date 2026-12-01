@@ -334,7 +334,7 @@ const TITLES = {
   rekap: ['Rekap Pembayaran', 'Per santri — hijau = sudah dibayar, merah = tagihan belum bayar (muncul di Jurnal Kas)'],
   laporan: ['Laporan Keuangan', 'Rekap & cetak laporan periode'],
   'laporan-cetak': ['Cetak Laporan', 'Sebelas jenis laporan keuangan siap cetak — F4 landscape, berkop & tanda tangan'],
-  'saldo-akun': ['Saldo Akun Pemasukan', 'Saldo bank (BRI/BSI/BPD) & cash, tarik tunai, serta saldo awal/masuk/keluar/akhir tiap akun pemasukan'],
+  'saldo-akun': ['Saldo Akun Pemasukan', 'Saldo bank (BRI/BSI/BPD) & cash, saldo awal per bank, tarik tunai, serta saldo awal/masuk/keluar/akhir tiap akun pemasukan'],
   'surat-tagihan': ['Surat Tagihan Santri', 'Surat informasi administrasi keuangan — tagihan belum lunas siap cetak'],
   pengaturan: ['Pengaturan', 'Profil pesantren, backup & data'],
   kwitansi: ['Kwitansi Penerimaan', 'Pratinjau & cetak kwitansi per nomor BKM — kirim via WhatsApp (antre bot WA)'],
@@ -481,6 +481,7 @@ async function pageDashboard() {
         <div class="stat-label">Saldo Kas</div>
         <div class="stat-value">${fmt(d.saldo)}</div>
         <div class="stat-sub">Saldo awal ${fmt(d.saldo_awal)}</div>
+        <div class="stat-sub">Bank ${fmt(d.rincian_kas ? d.rincian_kas.bank : 0)} • Cash ${fmt(d.rincian_kas ? d.rincian_kas.cash : 0)}</div>
       </div>
       <div class="stat masuk">
         <div class="stat-ico">📈</div>
@@ -2560,6 +2561,7 @@ async function pageSaldoAkun() {
         <div class="stat-ico">🏦</div>
         <div class="stat-label">Saldo ${esc(b.kode)}</div>
         <div class="stat-value ${b.saldo < 0 ? 'neg' : ''}" style="font-size:19px">${fmt(b.saldo)}</div>
+        <div class="stat-sub">Saldo awal ${fmt(b.awal || 0)}</div>
         <div class="stat-sub"><button class="btn btn-sm" data-tarik="${b.kode}" title="Tarik tunai dari ${b.kode} — saldo bank berkurang, saldo cash otomatis bertambah" ${b.saldo > 0 ? '' : 'disabled'}>⬇ Tarik Tunai</button></div>
       </div>`).join(''),
     `
@@ -2567,7 +2569,7 @@ async function pageSaldoAkun() {
         <div class="stat-ico">💵</div>
         <div class="stat-label">Saldo CASH</div>
         <div class="stat-value ${bk.cash < 0 ? 'neg' : ''}" style="font-size:19px">${fmt(bk.cash)}</div>
-        <div class="stat-sub">kas fisik saat ini</div>
+        <div class="stat-sub">kas + uang saku + tabungan + tagihan lain</div>
       </div>`
   ].join('');
 
@@ -2580,7 +2582,7 @@ async function pageSaldoAkun() {
     </div>
 
     <div class="card">
-      <div class="card-head"><h3>Saldo Bank &amp; Cash</h3><span class="muted">Saldo saat ini — tarik tunai memindahkan dana dari bank ke cash</span></div>
+      <div class="card-head"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3>Saldo Bank &amp; Cash</h3><button class="btn btn-sm" id="bk-awal" title="Isi saldo awal tiap bank — menambah Saldo Kas total">⚙ Saldo Awal</button></div><span class="muted">Saldo saat ini — tarik tunai memindahkan dana dari bank ke cash · saldo awal kas tunai di Pengaturan</span></div>
       <div class="card-pad">
         <div class="grid grid-4">${kartuBank}</div>
       </div>
@@ -2660,15 +2662,17 @@ async function pageSaldoAkun() {
     try { await API.del('/api/saldo-bank/' + b.dataset.ttdel); toast('Tarik tunai dibatalkan'); refreshSaldo(); pageSaldoAkun(); }
     catch (e) { toast(e.message, 'error'); }
   });
+  $('#bk-awal').onclick = () => modalSaldoAwalBank(bk);
   $('#sa-csv').onclick = () => {
+    const awalBank = banks.reduce((a, b) => a + (Number(b.awal) || 0), 0);
     downloadCsv(`saldo-akun-pemasukan-${today()}.csv`, [
       ['SALDO AKUN PEMASUKAN', periodeTxt],
       ['Saldo Awal', data.total_saldo_awal, 'Total Masuk', data.total_masuk, 'Total Keluar', data.total_keluar, 'Saldo Akhir', data.total_saldo_akhir],
       [],
-      ['SALDO BANK & CASH', 'Saldo'],
-      ...banks.map(b => [b.nama, b.saldo]),
-      ['CASH', bk.cash],
-      ['Total', bk.total],
+      ['SALDO BANK & CASH', 'Saldo', 'Saldo Awal'],
+      ...banks.map(b => [b.nama, b.saldo, b.awal || 0]),
+      ['CASH', bk.cash, ''],
+      ['Total', bk.total, awalBank],
       [],
       ['NO', 'Nama Akun', 'Saldo Awal', 'Masuk', 'Keluar', 'Saldo Akhir'],
       ...list.map((r, i) => [i + 1, r.nama, r.saldo_awal, r.masuk, r.keluar, r.saldo_akhir])
@@ -2696,6 +2700,49 @@ function modalTarikTunai(bank, saldo) {
       });
       closeModal();
       toast(`Tarik tunai ${fmt(nominal)} dari ${bank} tersimpan — saldo cash bertambah`);
+      refreshSaldo();
+      pageSaldoAkun();
+    } catch (e) {
+      btn.disabled = false;
+      toast(e.message, 'error');
+    }
+  };
+}
+
+/* Modal saldo awal per bank — mengisi/mengubah saldo awal BRI/BSI/BPD,
+   nilai ini menambah Saldo Kas total & saldo tiap bank */
+function modalSaldoAwalBank(bk) {
+  const awal = bk.saldo_awal_bank || {};
+  const carry = !!bk.carry;
+  const banks = Array.isArray(bk.banks) ? bk.banks : [];
+  const isi = carry
+    ? `<p class="hint muted">Tahun aktif memakai saldo akhir tahun sebelumnya — saldo awal tiap bank dihitung otomatis dan tidak bisa diubah dari sini. Saldo bank saat ini:</p>
+       <ul style="margin:0;padding-left:18px">${banks.map(b => `<li>${esc(b.nama)}: <strong>${fmt(b.saldo)}</strong></li>`).join('')}</ul>`
+    : `${['BRI', 'BSI', 'BPD'].map(k => `<div class="field"><label>Saldo Awal ${k} (Rp)</label><input type="number" id="ab-${k.toLowerCase()}" step="1000" value="${Number(awal[k]) || 0}"></div>`).join('')}
+       <div class="field"><label>Total Saldo Awal Bank</label><input id="ab-total" readonly value="0"></div>
+       <p class="hint muted">Nilai ini <strong>menambah Saldo Kas total</strong> dan saldo bank masing-masing (transaksi & tarik tunai menghitung di atasnya). Saldo awal kas tunai diatur di Pengaturan → Saldo Awal Kas.</p>`;
+  openModal('⚙ Saldo Awal Bank', isi, carry
+    ? `<button class="btn" onclick="closeModal()">Tutup</button>`
+    : `<button class="btn" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="ab-simpan">✔ Simpan</button>`);
+  if (carry) return;
+
+  const hitungTotal = () => {
+    const t = ['BRI', 'BSI', 'BPD'].reduce((a, k) => a + (Number($('#ab-' + k.toLowerCase()).value) || 0), 0);
+    $('#ab-total').value = t.toLocaleString('id-ID');
+  };
+  ['BRI', 'BSI', 'BPD'].forEach(k => { const el = $('#ab-' + k.toLowerCase()); if (el) { el.oninput = hitungTotal; } });
+  hitungTotal();
+
+  const btn = $('#ab-simpan');
+  if (!btn) return;
+  btn.onclick = async () => {
+    const body = {};
+    ['BRI', 'BSI', 'BPD'].forEach(k => { body[k] = $('#ab-' + k.toLowerCase()).value; });
+    btn.disabled = true;
+    try {
+      await API.post('/api/saldo-bank?act=saldo-awal', body);
+      closeModal();
+      toast('Saldo awal bank tersimpan — total Saldo Kas diperbarui');
       refreshSaldo();
       pageSaldoAkun();
     } catch (e) {
@@ -9023,7 +9070,7 @@ async function pagePengaturan() {
             <div class="field"><label>Tahun Ajaran</label><input id="p-ta" value="${esc(p.tahun_ajaran)}" placeholder="2025/2026"></div>
             <div class="field"><label>Logo Teks (2-3 huruf)</label><input id="p-logo" value="${esc(p.logo_teks)}" maxlength="3" placeholder="PP"></div>
             <div class="field"><label>Kota (footer kwitansi)</label><input id="p-kota" value="${esc(p.kota || '')}" placeholder="Ngawen"><span class="hint">Dipakai utk "Kota, tanggal" pada kwitansi.</span></div>
-            <div class="field"><label>Saldo Awal Kas (Rp)</label><input type="number" id="p-saldo" value="${p.saldo_awal}" step="1000"><span class="hint">Saldo sebelum semua transaksi dicatat.</span></div>
+            <div class="field"><label>Saldo Awal Kas (Rp)</label><input type="number" id="p-saldo" value="${p.saldo_awal}" step="1000"><span class="hint">Saldo kas tunai/cash sebelum transaksi dicatat — saldo awal tiap bank diatur lewat tombol ⚙ Saldo Awal di Saldo Akun Pemasukan.</span></div>
 
             <div class="field full"><label>🖼️ Logo Pesantren (gambar)</label>
               <div class="upload-row">

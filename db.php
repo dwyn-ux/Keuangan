@@ -294,7 +294,8 @@ function db_default(): array {
             'nama_pesantren' => 'Pondok Pesantren Ash-Shiddiq',
             'alamat'         => 'Jl. Raya Sukamaju No. 12, Bogor, Jawa Barat',
             'tahun_ajaran'   => '2025/2026',
-            'saldo_awal'     => 5000000,
+            'saldo_awal'     => 5000000,   // saldo awal kas TUNAI (cash) — saldo awal tiap bank di saldo_awal_bank
+            'saldo_awal_bank'=> ['BRI' => 0, 'BSI' => 0, 'BPD' => 0],  // saldo awal per bank (nambah total Saldo Kas)
             'logo_teks'      => 'PP',
         ],
         'kategori'      => [],
@@ -806,6 +807,27 @@ function kategori_jurnal_keluar(array &$db): array {
     return $k;
 }
 
+/** Daftar kode bank yang dipakai aplikasi. */
+function daftar_bank(): array { return ['BRI', 'BSI', 'BPD']; }
+
+/**
+ * Saldo awal tiap bank (pengaturan.saldo_awal_bank) — hanya untuk tahun pertama
+ * (tahun > 2026 memakai saldo akhir tahun sebelumnya, lihat saldo_bank_cash).
+ */
+function saldo_awal_bank(array $db): array {
+    $raw = (array)($db['pengaturan']['saldo_awal_bank'] ?? []);
+    $out = [];
+    foreach (daftar_bank() as $k) { $out[$k] = (float)($raw[$k] ?? 0); }
+    return $out;
+}
+
+/** Total seluruh saldo awal bank — menambah Saldo Kas (hitung_saldo). */
+function saldo_awal_bank_total(array $db): float {
+    $tot = 0.0;
+    foreach (saldo_awal_bank($db) as $v) { $tot += $v; }
+    return $tot;
+}
+
 function hitung_saldo(array $db): array {
     if (isset($db['saldo_awal_tahun']) && is_array($db['saldo_awal_tahun'])) {
         /* tahun > 2026: saldo awal = saldo akhir tahun sebelumnya (carry-over) */
@@ -818,6 +840,10 @@ function hitung_saldo(array $db): array {
             if (!($a['aktif'] ?? true)) { continue; }
             $awal += (float)($a['saldo_awal'] ?? 0);
         }
+        /* saldo awal kas khusus per santri (uang saku / tabungan / tagihan lain) */
+        foreach (kas_khusus_akun_list() as $k) { $awal += saldo_awal_kas_khusus($db, $k); }
+        /* saldo awal tiap bank (Saldo Akun Pemasukan → kartu Saldo Bank & Cash → Saldo Awal) */
+        $awal += saldo_awal_bank_total($db);
     }
     $masuk = 0.0;
     $keluar = 0.0;
@@ -835,19 +861,25 @@ function hitung_saldo(array $db): array {
 
 /**
  * Saldo per kanal untuk kartu "Saldo Bank & Cash" (menu Saldo Akun Pemasukan).
- * Bank (BRI/BSI/BPD) = mutasi jurnal sesuai jenis_transaksi (masuk − keluar)
- *                      dikurangi seluruh tarik tunai dari bank tersebut.
- * Cash = saldo kas total (hitung_saldo) − total saldo seluruh bank,
- *        sehingga kas non-jurnal ikut terhitung & jumlah 4 kartu = Saldo Kas.
+ * Bank (BRI/BSI/BPD) = saldo awal bank (pengaturan.saldo_awal_bank) + mutasi jurnal
+ *                      sesuai jenis_transaksi (masuk − keluar) − seluruh tarik tunai
+ *                      dari bank tersebut.
+ * Saldo Kas (total)  = hitung_saldo — memuat saldo awal kas tunai + akun + kas khusus
+ *                      + saldo awal bank + seluruh mutasi transaksi.
+ * Cash (Saldo CASH)  = total − total saldo seluruh bank,
+ *                      = kas fisik + uang saku + tabungan + tagihan lain-lain,
+ *                      jadi jumlah 4 kartu = Saldo Kas.
  * Tarik tunai tidak ditransaksikan ke kas — hanya memindahkan bank → cash,
  * jadi total kas tidak berubah.
  */
 function saldo_bank_cash(array $db): array {
-    $kanal = ['BRI' => 0.0, 'BSI' => 0.0, 'BPD' => 0.0];
+    $kanal = array_fill_keys(daftar_bank(), 0.0);
     /* tahun > 2026: saldo awal tiap bank = saldo akhir bank pada tahun sebelumnya */
     $carry = $db['saldo_awal_tahun']['bank'] ?? null;
     if (is_array($carry)) {
         foreach (array_keys($kanal) as $k) { $kanal[$k] = (float)($carry[$k] ?? 0); }
+    } else {
+        foreach (saldo_awal_bank($db) as $k => $v) { $kanal[$k] = $v; }
     }
     foreach ($db['jurnal'] as $x) {
         $jt = (string)($x['jenis_transaksi'] ?? '');
@@ -873,7 +905,8 @@ function saldo_bank_cash(array $db): array {
 /* =========================================================
  * SALDO AWAL PER TAHUN (carry-over dinamis)
  *   2026 (tahun pertama) → null : pakai saldo manual (pengaturan.saldo_awal
- *                                 + kolom Saldo Awal Data Santri/Kelola Akun)
+ *                                 + kolom Saldo Awal Data Santri/Kelola Akun
+ *                                 + pengaturan.saldo_awal_bank)
  *   2027 dst              → dihitung ulang dari SALDO AKHIR tahun sebelumnya,
  *                                 setiap saat (bukan snapshot sekali tulis).
  *   Dipakai: hitung_saldo (kas), saldo_bank_cash (bank), p=saldo-akun (akun),
