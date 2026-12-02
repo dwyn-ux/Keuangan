@@ -40,9 +40,9 @@
     ctx.font = '10px sans-serif'; ctx.textBaseline = 'middle';
     for (let i = 0; i <= steps; i++) {
       const y = padT + ch - (ch * i / steps);
-      ctx.strokeStyle = '#eef2f7'; ctx.lineWidth = 1;
+      ctx.strokeStyle = '#3a3226'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
-      ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'right';
+      ctx.fillStyle = '#a89a79'; ctx.textAlign = 'right';
       ctx.fillText(rupiahShort(maxVal * i / steps), padL - 7, y);
     }
 
@@ -61,7 +61,7 @@
         roundRect(ctx, x, y, barW - 2, bh, 3);
         ctx.fill();
       });
-      ctx.fillStyle = '#64748b'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#a89a79'; ctx.textAlign = 'center';
       ctx.fillText(lab, padL + i * groupW + groupW / 2, h - 12);
     });
   }
@@ -95,7 +95,7 @@
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(cx + Math.cos(start) * rOuter, cy + Math.sin(start) * rOuter);
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.strokeStyle = '#1a1610'; ctx.lineWidth = 2; ctx.stroke();
       start += ang;
     });
 
@@ -103,9 +103,9 @@
     ctx.beginPath(); ctx.arc(cx, cy, rInner, 0, Math.PI * 2); ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
 
-    ctx.fillStyle = '#0f172a'; ctx.font = '700 15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f2ead7'; ctx.font = '700 15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(rupiahShort(total), cx, cy - 8);
-    ctx.fillStyle = '#94a3b8'; ctx.font = '10px sans-serif';
+    ctx.fillStyle = '#a89a79'; ctx.font = '10px sans-serif';
     ctx.fillText(opts.centerLabel || 'Total', cx, cy + 10);
   }
 

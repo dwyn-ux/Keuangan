@@ -1292,7 +1292,7 @@ async function pageJurnal() {
                 <button class="btn btn-sm btn-danger" data-jdel="${j.id}">Hapus</button>
               </td>
             </tr>`).join('')}</tbody>
-          <tfoot><tr style="background:#f8fafc"><td colspan="${masuk ? 7 : 6}"><strong>Total</strong></td><td class="num"><strong>${fmt(total)}</strong></td><td></td></tr></tfoot>
+          <tfoot><tr style="background:var(--surface-2)"><td colspan="${masuk ? 7 : 6}"><strong>Total</strong></td><td class="num"><strong>${fmt(total)}</strong></td><td></td></tr></tfoot>
         </table>` : `<div class="empty"><div class="empty-ico">📒</div><p>Belum ada jurnal ${masuk ? 'pemasukan' : 'pengeluaran'} pada filter ini.</p></div>`}
       </div>
     </div>`;
@@ -2333,7 +2333,7 @@ async function pageMutasi(kode) {
             <td class="num">${b.wa_antre || 0}</td>
             <td class="actions"><button class="btn btn-sm" data-pemb-pdf="${esc(b.id)}">📥 PDF</button></td>
           </tr>`).join('')}</tbody>
-        <tfoot><tr style="background:#f8fafc">
+        <tfoot><tr style="background:var(--surface-2)">
           <td colspan="5"><strong>Total ${pembList.length} pembagian</strong></td>
           <td class="num"><strong>${fmt(pembList.reduce((a, b) => a + (Number(b.total) || 0), 0))}</strong></td>
           <td class="num"><strong>${pembList.reduce((a, b) => a + (Number(b.wa_antre) || 0), 0)}</strong></td>
@@ -2421,7 +2421,7 @@ async function pageMutasi(kode) {
                    <button class="btn btn-sm btn-danger" data-mdel="${j.id}">Hapus</button>`}</td>
             </tr>`;
           }).join('')}</tbody>
-          <tfoot><tr style="background:#f8fafc">
+          <tfoot><tr style="background:var(--surface-2)">
             <td colspan="4"><strong>Total</strong></td>
             <td class="num pos"><strong>${fmt(data.total_masuk)}</strong></td>
             <td class="num neg"><strong>${fmt(data.total_keluar)}</strong></td>
@@ -2446,7 +2446,7 @@ async function pageMutasi(kode) {
               <td class="num neg">${r.keluar ? fmt(r.keluar) : ''}</td>
               <td class="num"><strong class="${r.saldo < 0 ? 'neg' : ''}">${fmt(r.saldo)}</strong></td>
             </tr>`).join('')}</tbody>
-          <tfoot><tr style="background:#f8fafc">
+          <tfoot><tr style="background:var(--surface-2)">
             <td colspan="3"><strong>Total ${rekap.length} santri</strong></td>
             <td class="num"><strong>${fmt(data.saldo_awal)}</strong></td>
             <td class="num pos"><strong>${fmt(rekap.reduce((a, r) => a + r.masuk, 0))}</strong></td>
@@ -2621,7 +2621,7 @@ async function pageSaldoAkun() {
   const rekSalAkhir = rekBankCash + rekJelas;                     /* baris 1 + 2 */
   const rekSelisih  = Math.round(rekSalAkhir - (Number(data.total_saldo_akhir) || 0));
   const rekOk = rekSelisih === 0;
-  const rekHl = rekOk ? '#047857' : '#b91c1c';
+  const rekHl = rekOk ? 'var(--gold)' : 'var(--red)';
 
   const rekTabel = `<div class="table-wrap"><table>
     <thead><tr><th class="num" style="width:40px">NO</th><th>Keterangan</th><th class="num" style="width:170px">Nilai</th></tr></thead>
@@ -2630,7 +2630,7 @@ async function pageSaldoAkun() {
       <tr><td class="num muted">2</td><td>Penjelas selisih — lihat catatan di bawah</td><td class="num">${fmt(rekJelas)}</td></tr>
       <tr><td class="num muted">3</td><td>Saldo Akhir — kartu di bawah & Laporan Saldo Keuangan</td><td class="num"><strong>${fmt(data.total_saldo_akhir)}</strong></td></tr>
     </tbody>
-    <tfoot><tr style="background:${rekOk ? '#ecfdf5' : '#fef2f2'}">
+    <tfoot><tr style="background:${rekOk ? 'var(--green-100)' : 'var(--red-soft)'}">
       <td style="color:${rekHl}"></td>
       <td style="color:${rekHl}"><strong>Selisih = baris 3 − baris 1 − baris 2 (harus 0)</strong></td>
       <td class="num" style="color:${rekHl}"><strong>${fmt(rekSelisih)}</strong></td>
@@ -2690,7 +2690,7 @@ async function pageSaldoAkun() {
             <td class="num neg">${fmt(r.nominal)}</td>
             <td class="actions"><button class="btn btn-sm btn-danger" data-ttdel="${r.id}" title="Batalkan tarik tunai">Hapus</button></td>
           </tr>`).join('')}</tbody>
-        <tfoot><tr style="background:#f8fafc">
+        <tfoot><tr style="background:var(--surface-2)">
           <td colspan="4"><strong>Total ${riwayat.length} tarik tunai</strong></td>
           <td class="num neg"><strong>${fmt(riwayat.reduce((a, r) => a + (Number(r.nominal) || 0), 0))}</strong></td><td></td>
         </tr></tfoot>
@@ -2726,7 +2726,7 @@ async function pageSaldoAkun() {
               <td class="num neg">${r.keluar ? fmt(r.keluar) : ''}</td>
               <td class="num"><strong class="${r.saldo_akhir < 0 ? 'neg' : ''}">${fmt(r.saldo_akhir)}</strong></td>
             </tr>`).join('')}</tbody>
-          <tfoot><tr style="background:#f8fafc">
+          <tfoot><tr style="background:var(--surface-2)">
             <td colspan="2"><strong>Total ${list.length} akun</strong></td>
             <td class="num"><strong>${fmt(data.total_saldo_awal)}</strong></td>
             <td class="num pos"><strong>${fmt(data.total_masuk)}</strong></td>
@@ -3086,7 +3086,7 @@ async function pageKaskusKeluar() {
         ${riw.length ? `<table>
           <thead><tr><th>Tanggal</th><th>No BKK</th><th>Sumber</th><th>Akun</th><th>Dibayarkan / Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th class="actions"></th></tr></thead>
           <tbody>${riw.map(barisRiw).join('')}</tbody>
-          <tfoot><tr style="background:#f8fafc">
+          <tfoot><tr style="background:var(--surface-2)">
             <td colspan="6"><strong>Total ${riw.length} transaksi</strong></td>
             <td class="num neg"><strong>${fmt(d.total_keluar || 0)}</strong></td><td class="actions"></td>
           </tr></tfoot>
@@ -3294,7 +3294,7 @@ async function pageRekapSaldoUpj() {
       <div class="table-wrap"><table>
         <thead><tr><th class="num">NO</th><th>Akun</th><th class="num">Masuk</th><th class="num">Keluar</th><th class="num">Saldo</th></tr></thead>
         <tbody>${pot.map(barisAkun).join('') || `<tr><td colspan="5" class="muted" style="text-align:center;padding:24px">Belum ada akun kas khusus.</td></tr>`}</tbody>
-        <tfoot><tr style="background:#f8fafc">
+        <tfoot><tr style="background:var(--surface-2)">
           <td colspan="2"><strong>TOTAL — ${pot.length} akun</strong></td>
           <td class="num pos"><strong>${fmt(totMasuk)}</strong></td>
           <td class="num neg"><strong>${fmt(totKeluar)}</strong></td>
@@ -3322,7 +3322,7 @@ async function pageRekapSaldoUpj() {
         ${rekap.length ? `
         <thead><tr><th class="num">#</th><th>Nama Santri</th><th>Kelas</th><th class="num">Saldo Awal</th><th class="num">Masuk</th><th class="num">Keluar</th><th class="num">Saldo Akhir</th></tr></thead>
         <tbody>${rekap.map(barisRekap).join('')}</tbody>
-        <tfoot><tr style="background:#f8fafc">
+        <tfoot><tr style="background:var(--surface-2)">
           <td colspan="3"><strong>Total ${rekap.length} santri</strong></td>
           <td class="num"><strong>${fmt(mut.saldo_awal)}</strong></td>
           <td class="num pos"><strong>${fmt(rekap.reduce((a, r) => a + (Number(r.masuk) || 0), 0))}</strong></td>
@@ -3447,7 +3447,7 @@ async function pageKreditur() {
               <td class="num ${r.arah === 'masuk' ? 'pos' : 'neg'}">${fmt(r.nominal)}</td>
             </tr>`).join('');
   const footRiwayat = (adaKred) => `
-          <tfoot><tr style="background:#f8fafc">
+          <tfoot><tr style="background:var(--surface-2)">
             <td colspan="${adaKred ? 6 : 5}"><strong>Total ${rows.length} transaksi</strong></td>
             <td class="num"><strong>↑ ${fmt(data.total_masuk)} · ↓ ${fmt(data.total_keluar)}</strong></td>
             <td class="num"><strong class="${sisa < 0 ? 'neg' : 'pos'}">${fmt(sisa)}</strong></td>
@@ -3730,7 +3730,7 @@ function modalGuru(g) {
       <select class="gg-jenis" style="flex:1;min-width:0">${opsiJenis(e.jenis_id)}</select>
       <input type="number" class="gg-rvol num" min="0" step="0.5" value="${Number(e.volume) > 0 ? Number(e.volume) : ''}" placeholder="Vol" style="width:70px" title="Volume (kosongkan bila satuan sudah jumlah total)">
       <input type="number" class="gg-rins num" min="0" step="1000" value="${Number(e.nominal) || 0}" style="width:118px" title="Satuan = harga per satuan (Rp)">
-      <input class="gg-rjml num" readonly tabindex="-1" value="${fmt(jmlKomp(e.nominal, e.volume))}" style="width:126px;background:#f1f5f9;cursor:default" title="Jumlah otomatis = Volume × Satuan">
+      <input class="gg-rjml num" readonly tabindex="-1" value="${fmt(jmlKomp(e.nominal, e.volume))}" style="width:126px;background:var(--surface-3);cursor:default" title="Jumlah otomatis = Volume × Satuan">
       <button type="button" class="btn btn-sm gg-rdel" title="Hapus baris">✕</button>
     </div>`;
   const rAwal = (g && Array.isArray(g.insentif_rinci) && g.insentif_rinci.length) ? g.insentif_rinci
@@ -3898,7 +3898,7 @@ function modalBayar(opt) {
   ];
   const lebar = Math.min(1560, 1040 + kolomIns.length * 196);
   const gayaSel = 'width:100%;min-width:0;font-size:11px;padding:4px 5px';
-  const gayaJml = gayaSel + ';background:#f1f5f9;cursor:default;font-weight:600';
+  const gayaJml = gayaSel + ';background:var(--surface-3);cursor:default;font-weight:600';
   /* 1 komponen = 3 sel SEJAJAR: Vol | Satuan (Rp) | Jumlah — jumlah = Vol × Satuan (otomatis) */
   const selKomp = (cls, fk, nominal, vol) => `
     <td class="num"><input type="number" class="${cls}-vol num" data-f="${fk}_vol" min="0" step="0.5" value="${Number(vol) > 0 ? Number(vol) : ''}" placeholder="vol" title="Volume — kosongkan bila satuan sudah jumlah total" style="${gayaSel}"></td>
@@ -3971,7 +3971,7 @@ function modalBayar(opt) {
             ${selKomp('gj-in', 'potongan', g.potongan, g.potongan_vol)}
             <td class="num neg gj-rt">${fmt(total0)}</td>
           </tr>`; }).join('')}</tbody>
-        <tfoot><tr style="background:#f8fafc">
+        <tfoot><tr style="background:var(--surface-2)">
           <td colspan="${16 + kolomIns.length * 3}"><strong>Total terpilih — <span id="gj-terpilih">${aktif.length} orang</span></strong></td>
           <td class="num"><strong id="gj-total">Rp 0</strong></td>
         </tr></tfoot>
@@ -5917,7 +5917,7 @@ async function pageGaji() {
       <p>${esc(b.akun)} ← ${esc(b.sumber_dana)} · ${esc(b.jenis_transaksi)} · ${b.jumlah} orang · <strong>${fmt(b.total)}</strong></p>
     </div>
 
-    ${draf ? `<div class="card no-print" style="border-color:#fcd34d;background:#fffbeb">
+    ${draf ? `<div class="card no-print" style="border-color:#8a6a12;background:#2e2410">
       <div class="card-pad flex" style="gap:10px;align-items:center;flex-wrap:wrap">
         <span class="badge bank">📝 DRAF</span>
         <span>Belum ada <strong>No. BKK</strong> &amp; <strong>jurnal kas</strong> — slip boleh dicetak/dikirim dulu, klik <strong>✔ Bayar Sekarang</strong> saat siap menerbitkan.</span>
@@ -5960,7 +5960,7 @@ async function pageGaji() {
             </td>
             <td class="nowrap tbl-aksi"><button class="btn btn-sm" data-gj-slip="${i}">🖨️ Slip</button></td>
           </tr>`; }).join('')}</tbody>
-        <tfoot><tr style="background:#f8fafc">
+        <tfoot><tr style="background:var(--surface-2)">
           <td colspan="6"><strong>Total ${b.items.length} orang</strong></td>
           <td class="num"><strong class="neg">${fmt(b.total)}</strong></td>
           <td colspan="2"></td>
@@ -5988,7 +5988,7 @@ async function pageGaji() {
   const barisBatch = GJ.list.map(b => {
     const draf = b.status === 'draf';
     return `
-    <tr${draf ? ' style="background:#fffdf5"' : ''}>
+    <tr${draf ? ' style="background:var(--surface-2)"' : ''}>
       <td><strong>${periodeLabel(b.periode)}</strong></td>
       <td class="nowrap">${tglLabel(b.tanggal)}</td>
       <td class="nowrap">${draf ? '<span class="muted">—</span>' : esc(b.no_bkk)}</td>
@@ -6133,7 +6133,7 @@ async function pageGaji() {
     const cur = langkahGaji[idxLangkah];
     const prev = idxLangkah > 0 ? langkahGaji[idxLangkah - 1] : null;
     const next = idxLangkah < langkahGaji.length - 1 ? langkahGaji[idxLangkah + 1] : null;
-    const kurang = cur.done ? '' : ' <em style="color:#b45309;font-weight:700">— belum ada data</em>';
+    const kurang = cur.done ? '' : ' <em style="color:var(--gold);font-weight:700">— belum ada data</em>';
     return `
       <div class="gj-panduan no-print">
         <span class="gj-panduan-step">Langkah ${idxLangkah + 1} / 3</span>
@@ -7431,7 +7431,7 @@ async function pageLaporan() {
         <div class="table-wrap"><table>
           <thead><tr><th>Kategori</th><th class="num">Item</th><th class="num">Jumlah</th></tr></thead>
           <tbody>${masukKat.length ? masukKat.map(rowKat).join('') : '<tr><td colspan="3" class="muted">—</td></tr>'}</tbody>
-          <tfoot><tr style="background:#f8fafc"><td><strong>Total</strong></td><td></td><td class="num pos"><strong>${fmt(masukKat.reduce((a, k) => a + k.jumlah, 0))}</strong></td></tr></tfoot>
+          <tfoot><tr style="background:var(--surface-2)"><td><strong>Total</strong></td><td></td><td class="num pos"><strong>${fmt(masukKat.reduce((a, k) => a + k.jumlah, 0))}</strong></td></tr></tfoot>
         </table></div>
       </div>
       <div class="card">
@@ -7439,7 +7439,7 @@ async function pageLaporan() {
         <div class="table-wrap"><table>
           <thead><tr><th>Kategori</th><th class="num">Item</th><th class="num">Jumlah</th></tr></thead>
           <tbody>${keluarKat.length ? keluarKat.map(rowKat).join('') : '<tr><td colspan="3" class="muted">—</td></tr>'}</tbody>
-          <tfoot><tr style="background:#f8fafc"><td><strong>Total</strong></td><td></td><td class="num neg"><strong>${fmt(keluarKat.reduce((a, k) => a + k.jumlah, 0))}</strong></td></tr></tfoot>
+          <tfoot><tr style="background:var(--surface-2)"><td><strong>Total</strong></td><td></td><td class="num neg"><strong>${fmt(keluarKat.reduce((a, k) => a + k.jumlah, 0))}</strong></td></tr></tfoot>
         </table></div>
       </div>
     </div>
@@ -7456,7 +7456,7 @@ async function pageLaporan() {
             <td class="num pos">${t.jenis === 'masuk' ? fmt(t.jumlah) : ''}</td>
             <td class="num neg">${t.jenis === 'keluar' ? fmt(t.jumlah) : ''}</td>
           </tr>`).join('')}</tbody>
-          <tfoot><tr style="background:#f8fafc"><td colspan="3"><strong>Selisih Periode</strong></td>
+          <tfoot><tr style="background:var(--surface-2)"><td colspan="3"><strong>Selisih Periode</strong></td>
             <td class="num pos"><strong>${fmt(lap.ringkas.masuk)}</strong></td>
             <td class="num neg"><strong>${fmt(lap.ringkas.keluar)}</strong></td></tr></tfoot>
         </table>` : `<div class="empty"><div class="empty-ico">📊</div><p>Tidak ada transaksi pada periode ini.</p></div>`}
