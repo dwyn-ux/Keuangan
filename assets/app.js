@@ -397,6 +397,30 @@ $('#btnTambahCepat').onclick = () => {
   else location.hash = '#/jurnal';
 };
 
+/* ---------------- Petunjuk & penjelasan — tombol 👁️ di topbar ----------------
+   Default: SEMBUNYIKAN di semua menu supaya halaman tidak terasa penuh.
+   Yang disembunyikan: teks muted di kepala kartu + paragraf .hint (bantuan
+   mengisi form di dalam .field tetap tampil). Pilihan diingat di localStorage. */
+const KUNCI_PETUNJUK = 'keuangan.petunjuk';
+function terapkanPetunjuk(tampil) {
+  document.body.classList.toggle('senyap', !tampil);
+  const b = $('#btnPetunjuk');
+  if (b) {
+    b.innerHTML = tampil ? '🙈' : '👁️';
+    b.title = tampil
+      ? 'Sembunyikan penjelasan & petunjuk — halaman lebih lega'
+      : 'Tampilkan penjelasan & petunjuk di semua halaman';
+    b.setAttribute('aria-pressed', tampil ? 'true' : 'false');
+  }
+  try { localStorage.setItem(KUNCI_PETUNJUK, tampil ? '1' : '0'); } catch (e) {}
+}
+$('#btnPetunjuk').onclick = () => terapkanPetunjuk(document.body.classList.contains('senyap'));
+(() => {
+  let simpan = null;
+  try { simpan = localStorage.getItem(KUNCI_PETUNJUK); } catch (e) {}
+  terapkanPetunjuk(simpan === '1');
+})();
+
 /* ---------------- Header info ---------------- */
 /* Tahun aktif (server) — isi TGL_ACUAN/TAHUN_AKTIF + dropdown pojok kanan atas */
 async function muatTahun() {
@@ -2644,17 +2668,17 @@ async function pageSaldoAkun() {
     </div>
 
     <div class="card">
-      <div class="card-head"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3>Saldo Bank &amp; Cash</h3><button class="btn btn-sm" id="bk-awal" title="Isi saldo awal kas tunai & tiap bank — menambah Saldo Kas total">⚙ Saldo Awal</button></div><span class="muted sa-hint" id="h-bk"${STATE.saHint ? '' : ' hidden'}>Saldo saat ini — tarik tunai memindahkan dana dari bank ke cash · ⚙ Saldo Awal mengatur saldo awal kas tunai & per bank</span></div>
+      <div class="card-head"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3>Saldo Bank &amp; Cash</h3><button class="btn btn-sm" id="bk-awal" title="Isi saldo awal kas tunai & tiap bank — menambah Saldo Kas total">⚙ Saldo Awal</button></div><span class="muted">Saldo saat ini — tarik tunai memindahkan dana dari bank ke cash · ⚙ Saldo Awal mengatur saldo awal kas tunai & per bank</span></div>
       <div class="card-pad">
         <div class="grid grid-4">${kartuBank}</div>
       </div>
-      <div class="card-head" style="border-top:1px solid var(--border)"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h3>Rekonsiliasi — Bank + Cash vs Saldo Akhir</h3><button class="btn btn-sm" data-hint title="Tampilkan / sembunyikan penjelasan">${STATE.saHint ? '✖️ Sembunyikan' : 'ℹ️ Penjelas'}</button></div><span class="muted">selisih harus 0</span></div>
+      <div class="card-head" style="border-top:1px solid var(--border)"><h3>Rekonsiliasi — Bank + Cash vs Saldo Akhir</h3><span class="muted">selisih harus 0</span></div>
       <div class="card-pad">
         ${rekTabel}
-        <p class="hint muted sa-hint" id="h-rek"${STATE.saHint ? '' : ' hidden'}>${rekCatatan}</p>
+        <p class="hint muted">${rekCatatan}</p>
       </div>
       ${riwayat.length ? `
-      <div class="card-head" style="border-top:1px solid var(--border)"><h3>Riwayat Tarik Tunai (${riwayat.length})</h3><span class="muted sa-hint" id="h-rtt"${STATE.saHint ? '' : ' hidden'}>saldo bank berkurang — saldo cash otomatis bertambah</span></div>
+      <div class="card-head" style="border-top:1px solid var(--border)"><h3>Riwayat Tarik Tunai (${riwayat.length})</h3><span class="muted">saldo bank berkurang — saldo cash otomatis bertambah</span></div>
       <div class="table-wrap"><table>
         <thead><tr><th class="num">NO</th><th>Tanggal</th><th>Bank</th><th>Keterangan</th><th class="num">Nominal</th><th></th></tr></thead>
         <tbody>${riwayat.map((r, i) => `
@@ -2689,7 +2713,7 @@ async function pageSaldoAkun() {
     </div>
 
     <div class="card">
-      <div class="card-head"><h3>Saldo per Akun Pemasukan (${list.length})</h3><span class="muted sa-hint" id="h-akun"${STATE.saHint ? '' : ' hidden'}>Saldo akhir = saldo awal + masuk − keluar</span></div>
+      <div class="card-head"><h3>Saldo per Akun Pemasukan (${list.length})</h3><span class="muted">Saldo akhir = saldo awal + masuk − keluar</span></div>
       <div class="table-wrap">
         ${list.length ? `<table>
           <thead><tr><th class="num">NO</th><th>Nama Akun</th><th class="num">Saldo Awal</th><th class="num">Masuk</th><th class="num">Keluar</th><th class="num">Saldo Akhir</th></tr></thead>
@@ -2730,12 +2754,6 @@ async function pageSaldoAkun() {
     catch (e) { toast(e.message, 'error'); }
   });
   $('#bk-awal').onclick = () => modalSaldoAwalBank(bk);
-  /* tombol ℹ️ Penjelas — sembunyikan/tampilkan teks penjelasan & petunjuk (default: tersembunyi) */
-  $$('#content [data-hint]').forEach(b => b.onclick = () => {
-    STATE.saHint = !STATE.saHint;
-    $$('#content .sa-hint').forEach(e => { e.hidden = !STATE.saHint; });
-    b.innerHTML = STATE.saHint ? '✖️ Sembunyikan' : 'ℹ️ Penjelas';
-  });
   $('#sa-csv').onclick = () => {
     const awalBank = banks.reduce((a, b) => a + (Number(b.awal) || 0), 0);
     downloadCsv(`saldo-akun-pemasukan-${today()}.csv`, [
@@ -9687,7 +9705,7 @@ async function pagePengaturan() {
         </td></tr>`;
     };
     const isiKolom = (list, jenis) => {
-      if (!list || !list.length) { return '<p class="hint muted" style="padding:8px 0">Belum ada akun.</p>'; }
+      if (!list || !list.length) { return '<p class="hint muted hint-status" style="padding:8px 0">Belum ada akun.</p>'; }
       const head = jenis === 'masuk'
         ? '<thead><tr><th>Akun</th><th>Saldo Awal (Rp)</th><th></th></tr></thead>'
         : '<thead><tr><th>Akun</th><th></th></tr></thead>';

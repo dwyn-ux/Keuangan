@@ -149,6 +149,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .card-head h3 { font-size: 14.5px; font-weight: 700; }
 .card-head .muted { font-size: 12px; }
 
+/* ---------------- PETUNJUK & PENJELASAN — tersembunyi di semua menu (default) ----------------
+   Tombol 👁️ di topbar menampilkan/menyembunyikan sekaligus; pilihan diingat di localStorage.
+   Yang disembunyikan: teks muted di kepala kartu + paragraf penjelas statis (tanpa id —
+   petunjuk dinamis ber-id & hint di dalam .field tetap tampil). */
+body.senyap .card-head .muted { display: none; }
+body.senyap #content p.hint:not([id]) { display: none; }
+body.senyap #content .field .hint { display: revert; }
+body.senyap #content .hint-status { display: revert; }
+
 .grid { display: grid; gap: 16px; }
 .grid-4 { grid-template-columns: repeat(4, 1fr); }
 .grid-3 { grid-template-columns: repeat(3, 1fr); }
