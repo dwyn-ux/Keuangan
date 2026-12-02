@@ -4701,10 +4701,10 @@ if ($p === 'saldo-bank') {
             'kas_khusus' => $s['kas_khusus'],
             'riwayat' => array_reverse($db['tarik_tunai'] ?? []),
             'saldo_awal_bank' => $aw,
-            /* saldo awal kartu Saldo CASH = kas tunai + saldo awal akun pemasukan
-               (saldo awal uang saku/tabungan/tagihan lain TIDAK ikut) */
+            /* saldo awal efektif kas — hanya untuk tampilan tahun carry-over */
             'saldo_awal_cash'   => saldo_awal_cash($db),
-            /* nilai kas tunai saja — pra-isi field modal (pengaturan.saldo_awal) */
+            /* kas tunai saja — baris "Saldo awal kas tunai" di kartu & pra-isi modal
+               (saldo awal akun pemasukan TIDAK ikut Saldo CASH) */
             'saldo_awal_kas_tunai' => (float)($db['pengaturan']['saldo_awal'] ?? 0),
             /* true → tahun > 2026, saldo awal bank/kas otomatis dari saldo akhir tahun sebelumnya */
             'carry'   => isset($db['saldo_awal_tahun']) && is_array($db['saldo_awal_tahun']),
@@ -5724,7 +5724,8 @@ if ($p === 'dashboard' && $method === 'GET') {
     out([
         'saldo'        => $saldo['saldo'],
         'saldo_awal'   => $saldo['saldo_awal'],
-        /* rincian Saldo Kas (total semua saldo) — bank vs cash (kas fisik) + kas khusus santri */
+        /* rincian kas fisik: bank + cash + kas khusus santri = `total`
+           (saldo awal akun pemasukan tidak ikut → `total` ≠ `saldo`) */
         'rincian_kas'  => ['bank' => $bankRincian, 'cash' => $bkRincian['Cas'],
                            'kas_khusus' => $bkRincian['kas_khusus'], 'total' => $bkRincian['total']],
         'total_masuk'  => $saldo['total_masuk'],

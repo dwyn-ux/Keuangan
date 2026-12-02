@@ -2701,6 +2701,7 @@ async function pageSaldoAkun() {
       ['SALDO BANK & CASH', 'Saldo', 'Saldo Awal'],
       ...banks.map(b => [b.nama, b.saldo, b.awal || 0]),
       ['CASH', bk.cash, ''],
+      ['Kas khusus (uang santri)', bk.kas_khusus || 0, ''],
       ['Total', bk.total, awalBank],
       [],
       ['NO', 'Nama Akun', 'Saldo Awal', 'Masuk', 'Keluar', 'Saldo Akhir'],
@@ -2750,7 +2751,7 @@ function modalSaldoAwalBank(bk) {
     : `<div class="field"><label>Saldo Awal Kas Tunai (Rp)</label><input type="number" id="ab-cas" step="1000" value="${Number(bk.saldo_awal_kas_tunai) || 0}"></div>
        <div class="field"><label>Total Saldo Awal Bank</label><input id="ab-total" readonly value="0"></div>
        ${['BRI', 'BSI', 'BPD'].map(k => `<div class="field"><label>Saldo Awal ${k} (Rp)</label><input type="number" id="ab-${k.toLowerCase()}" step="1000" value="${Number(awal[k]) || 0}"></div>`).join('')}
-       <p class="hint muted">Nilai <strong>Saldo Awal Kas Tunai</strong> ini tampil sebagai baris <em>Saldo awal kas tunai</em> di kartu Saldo CASH; saldo awal akun pemasukan (Kelola Akun) ikut menambah <strong>total Saldo CASH</strong> tapi tidak ditampilkan di baris itu (saldo awal uang saku, tabungan &amp; tagihan lain juga tidak ikut — bukan kas fisik), dan saldo awal bank menambah <strong>Saldo Kas total</strong> (transaksi & tarik tunai menghitung di atasnya).</p>`;
+       <p class="hint muted">Nilai <strong>Saldo Awal Kas Tunai</strong> ini tampil sebagai baris <em>Saldo awal kas tunai</em> di kartu Saldo CASH. <strong>Saldo awal akun pemasukan</strong> (Kelola Akun) <strong>tidak ikut</strong> menambah Saldo CASH maupun Saldo Kas di halaman ini — tetap tercatat di tabel Kelola Akun &amp; Laporan Saldo Keuangan; saldo awal uang saku, tabungan &amp; tagihan lain juga tidak ikut (bukan kas fisik). Saldo awal bank menambah <strong>Saldo Kas total</strong> (transaksi & tarik tunai menghitung di atasnya).</p>`;
   openModal('⚙ Saldo Awal Bank', isi, carry
     ? `<button class="btn" onclick="closeModal()">Tutup</button>`
     : `<button class="btn" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="ab-simpan">✔ Simpan</button>`);

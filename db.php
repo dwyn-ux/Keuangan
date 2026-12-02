@@ -828,11 +828,24 @@ function saldo_awal_bank_total(array $db): float {
     return $tot;
 }
 
+/** Total saldo awal manual akun pemasukan (Kelola Akun → kolom Saldo Awal). */
+function saldo_awal_akun_pemasukan(array $db): float {
+    $v = 0.0;
+    foreach (($db['akun'] ?? []) as $a) {
+        if ((string)($a['jenis'] ?? '') !== 'masuk') { continue; }
+        if (!($a['aktif'] ?? true)) { continue; }
+        $v += (float)($a['saldo_awal'] ?? 0);
+    }
+    return $v;
+}
+
 /**
- * Saldo awal kartu SALDO CASH (tanpa bank) = kas tunai + saldo awal akun pemasukan.
- * Saldo awal kas khusus santri (uang saku / tabungan / tagihan lain) TIDAK ikut —
- * uang santri bukan kas fisik sehingga tidak menambah saldo awal Saldo CASH.
- * Tampil sebagai baris "Saldo awal" di kartu Saldo CASH (Saldo Akun Pemasukan).
+ * Saldo awal efektif kas (tanpa bank): tahun pertama = kas tunai + saldo awal akun
+ * pemasukan; tahun carry-over = saldo akhir tahun sebelumnya − saldo awal bank −
+ * saldo awal kas khusus. Saldo awal kas khusus santri (uang saku / tabungan /
+ * tagihan lain) TIDAK ikut — uang santri bukan kas fisik.
+ * Baris "Saldo awal kas tunai" di kartu Saldo CASH memakai `pengaturan.saldo_awal`
+ * langsung; fungsi ini (dengan saldo awal akun) dipakai untuk tahun carry-over.
  */
 function saldo_awal_cash(array $db): float {
     if (isset($db['saldo_awal_tahun']) && is_array($db['saldo_awal_tahun'])) {
@@ -840,13 +853,7 @@ function saldo_awal_cash(array $db): float {
                           − saldo awal kas khusus (uang santri) */
         return (float)($db['saldo_awal_tahun']['kas'] ?? 0) - saldo_awal_bank_carry($db) - saldo_awal_kas_khusus_total($db);
     }
-    $v = (float)($db['pengaturan']['saldo_awal'] ?? 0);
-    foreach (($db['akun'] ?? []) as $a) {
-        if ((string)($a['jenis'] ?? '') !== 'masuk') { continue; }
-        if (!($a['aktif'] ?? true)) { continue; }
-        $v += (float)($a['saldo_awal'] ?? 0);
-    }
-    return $v;
+    return (float)($db['pengaturan']['saldo_awal'] ?? 0) + saldo_awal_akun_pemasukan($db);
 }
 
 /** Total saldo awal bank pada tahun carry-over (0 untuk tahun pertama). */
@@ -878,11 +885,7 @@ function hitung_saldo(array $db): array {
     } else {
         $awal  = (float)($db['pengaturan']['saldo_awal'] ?? 0);
         /* saldo awal manual per akun pemasukan (Kelola Akun → kolom Saldo Awal) ikut menambah kas */
-        foreach (($db['akun'] ?? []) as $a) {
-            if ((string)($a['jenis'] ?? '') !== 'masuk') { continue; }
-            if (!($a['aktif'] ?? true)) { continue; }
-            $awal += (float)($a['saldo_awal'] ?? 0);
-        }
+        $awal += saldo_awal_akun_pemasukan($db);
         /* saldo awal kas khusus per santri (uang saku / tabungan / tagihan lain) */
         foreach (kas_khusus_akun_list() as $k) { $awal += saldo_awal_kas_khusus($db, $k); }
         /* saldo awal tiap bank (Saldo Akun Pemasukan → kartu Saldo Bank & Cash → Saldo Awal) */
@@ -907,12 +910,15 @@ function hitung_saldo(array $db): array {
  * Bank (BRI/BSI/BPD) = saldo awal bank (pengaturan.saldo_awal_bank) + mutasi jurnal
  *                      sesuai jenis_transaksi (masuk − keluar) − seluruh tarik tunai
  *                      dari bank tersebut.
- * Saldo Kas (total)  = hitung_saldo — memuat saldo awal kas tunai + akun + kas khusus
+ * Saldo Kas (total)  = hitung_saldo − saldo awal akun pemasukan (Kelola Akun):
+ *                      memuat saldo awal kas tunai + saldo awal kas khusus
  *                      + saldo awal bank + seluruh mutasi transaksi.
+ *                      Saldo awal akun pemasukan BUKAN kas fisik — hanya tercatat di
+ *                      Kelola Akun & Laporan Saldo Keuangan — jadi tidak ikut di sini.
  * Cash (Saldo CASH)  = total − total saldo seluruh bank − saldo riil kas khusus
  *                      (uang saku + tabungan + tagihan lain) → KAS FISIK saja,
  *                      uang santri tidak menambah Saldo CASH, jadi
- *                      4 kartu + saldo kas khusus = Saldo Kas.
+ *                      3 kartu bank + Saldo CASH + saldo kas khusus = Saldo Kas.
  * Tarik tunai tidak ditransaksikan ke kas — hanya memindahkan bank → cash,
  * jadi total kas tidak berubah.
  */
@@ -936,6 +942,11 @@ function saldo_bank_cash(array $db): array {
         if (isset($kanal[$b])) { $kanal[$b] -= (float)($t['nominal'] ?? 0); }
     }
     $total = (float)hitung_saldo($db)['saldo'];
+    /* tahun pertama: buang saldo awal akun pemasukan (bukan kas fisik);
+       tahun carry-over sudah tidak memuatnya di hitung_saldo */
+    if (!isset($db['saldo_awal_tahun']) || !is_array($db['saldo_awal_tahun'])) {
+        $total -= saldo_awal_akun_pemasukan($db);
+    }
     $bank  = $kanal['BRI'] + $kanal['BSI'] + $kanal['BPD'];
     $kk    = saldo_kas_khusus_total($db);   // uang santri — bukan kas fisik
     return [
