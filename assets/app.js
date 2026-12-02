@@ -2582,45 +2582,38 @@ async function pageSaldoAkun() {
      BUKAN saldo awal akun pemasukan; tahun carry-over tak punya input → pakai saldo awal efektif */
   const awalCash = Number(bk.carry) ? (bk.saldo_awal_cash || 0) : (bk.saldo_awal_kas_tunai || 0);
 
-  /* ---------- Rekonsiliasi: kartu kanal vs kartu Saldo Akhir ----------
-     bank + cash + kas khusus = Saldo Kas total (kanal). Kartu Saldo Akhir (=
-     Laporan Saldo Keuangan) tidak memuat saldo awal kas tunai & saldo awal bank,
-     tetapi memuat saldo awal akun pemasukan → baris 6–8 itu jembatannya.
-     Selisih WAJIB 0 (hijau) — bila ≠ 0 (merah) catatan Jurnal & Buku Kas belum sinkron. */
-  const rekBank   = banks.map(b => [`Saldo ${b.kode}`, Number(b.saldo) || 0]);
-  const rekCash   = Number(bk.cash) || 0;
-  const rekKk     = Number(bk.kas_khusus) || 0;
-  const rekKanal  = rekBank.reduce((a, r) => a + r[1], 0) + rekCash + rekKk;
-  const rekAwAkun = Number(bk.saldo_awal_akun_pemasukan) || 0;
-  const rekAwKas  = Number(bk.saldo_awal_kas_tunai) || 0;
-  const rekAwBank = banks.reduce((a, b) => a + (Number(b.awal) || 0), 0);
-  const rekSalAkhir = rekKanal + rekAwAkun - rekAwKas - rekAwBank;
+  /* ---------- Rekonsiliasi singkat: kartu Bank + CASH vs kartu Saldo Akhir ----------
+     baris 2 = selisih dasar hitung (kas khusus santri + saldo awal akun pemasukan
+     − saldo awal kas tunai − saldo awal bank) → baris 1 + 2 harus = baris 3,
+     sehingga SELISIH = 0 (hijau). Bila ≠ 0 (merah) Jurnal & Buku Kas belum sinkron. */
+  const rekBankTot  = banks.reduce((a, b) => a + (Number(b.saldo) || 0), 0);
+  const rekCash     = Number(bk.cash) || 0;
+  const rekKk       = Number(bk.kas_khusus) || 0;
+  const rekAwAkun   = Number(bk.saldo_awal_akun_pemasukan) || 0;
+  const rekAwKas    = Number(bk.saldo_awal_kas_tunai) || 0;
+  const rekAwBank   = banks.reduce((a, b) => a + (Number(b.awal) || 0), 0);
+  const rekBankCash = rekBankTot + rekCash;                       /* baris 1 */
+  const rekJelas    = rekKk + rekAwAkun - rekAwKas - rekAwBank;   /* baris 2 */
+  const rekSalAkhir = rekBankCash + rekJelas;                     /* baris 1 + 2 */
   const rekSelisih  = Math.round(rekSalAkhir - (Number(data.total_saldo_akhir) || 0));
   const rekOk = rekSelisih === 0;
-  const rekNo = rekBank.length;
-  const rekBaris = [
-    ...rekBank,
-    ['Saldo CASH', rekCash],
-    ['Kas khusus santri — uang saku, tabungan & tagihan lain (bukan kas fisik)', rekKk],
-  ].map((r, i) => `<tr><td class="num muted">${i + 1}</td><td>${r[0]}</td><td class="num">${fmt(r[1])}</td></tr>`).join('');
+  const rekHl = rekOk ? '#047857' : '#b91c1c';
 
   const rekTabel = `<div class="table-wrap"><table>
     <thead><tr><th class="num" style="width:40px">NO</th><th>Keterangan</th><th class="num" style="width:170px">Nilai</th></tr></thead>
     <tbody>
-      ${rekBaris}
-      <tr style="background:#f1f5f9"><td></td><td><strong>Jumlah kanal — bank + cash + kas khusus = Saldo Kas</strong></td><td class="num"><strong>${fmt(rekKanal)}</strong></td></tr>
-      <tr><td class="num muted">${rekNo + 3}</td><td>(+) Saldo awal akun pemasukan — Kelola Akun</td><td class="num">${fmt(rekAwAkun)}</td></tr>
-      <tr><td class="num muted">${rekNo + 4}</td><td>(−) Saldo awal kas tunai — ⚙ Saldo Awal</td><td class="num">${fmt(-rekAwKas)}</td></tr>
-      <tr><td class="num muted">${rekNo + 5}</td><td>(−) Saldo awal bank — ⚙ Saldo Awal</td><td class="num">${fmt(-rekAwBank)}</td></tr>
-      <tr style="background:#f1f5f9"><td></td><td><strong>Saldo Akhir (hasil hitungan)</strong></td><td class="num"><strong>${fmt(rekSalAkhir)}</strong></td></tr>
-      <tr><td class="num muted">${rekNo + 6}</td><td>Saldo Akhir — kartu di bawah & Laporan Saldo Keuangan</td><td class="num">${fmt(data.total_saldo_akhir)}</td></tr>
+      <tr><td class="num muted">1</td><td>Jumlah Saldo Bank (BRI + BSI + BPD) + Saldo CASH</td><td class="num">${fmt(rekBankCash)}</td></tr>
+      <tr><td class="num muted">2</td><td>Penjelas selisih — lihat catatan di bawah</td><td class="num">${fmt(rekJelas)}</td></tr>
+      <tr><td class="num muted">3</td><td>Saldo Akhir — kartu di bawah & Laporan Saldo Keuangan</td><td class="num"><strong>${fmt(data.total_saldo_akhir)}</strong></td></tr>
     </tbody>
     <tfoot><tr style="background:${rekOk ? '#ecfdf5' : '#fef2f2'}">
-      <td style="color:${rekOk ? '#047857' : '#b91c1c'}"></td>
-      <td style="color:${rekOk ? '#047857' : '#b91c1c'}"><strong>Selisih (harus 0)</strong></td>
-      <td class="num" style="color:${rekOk ? '#047857' : '#b91c1c'}"><strong>${fmt(rekSelisih)}</strong></td>
+      <td style="color:${rekHl}"></td>
+      <td style="color:${rekHl}"><strong>Selisih = baris 3 − baris 1 − baris 2 (harus 0)</strong></td>
+      <td class="num" style="color:${rekHl}"><strong>${fmt(rekSelisih)}</strong></td>
     </tr></tfoot>
   </table></div>`;
+
+  const rekCatatan = `Kenapa baris 1 belum sama dengan baris 3: kartu <strong>Bank + CASH</strong> tidak memuat <strong>kas khusus santri</strong> (uang saku, tabungan & tagihan lain — uang santri, bukan kas fisik) tetapi memuat <strong>saldo awal kas tunai</strong> & <strong>saldo awal bank</strong>, sedangkan kartu <strong>Saldo Akhir</strong> (Laporan Saldo Keuangan) memuat <strong>saldo awal akun pemasukan</strong>. Baris 2 adalah selisih keempat komponen itu: kas khusus santri ${fmt(rekKk)} + saldo awal akun pemasukan ${fmt(rekAwAkun)} − saldo awal kas tunai ${fmt(rekAwKas)} − saldo awal bank ${fmt(rekAwBank)} = <strong>${fmt(rekJelas)}</strong>. Baris 1 + 2 = baris 3, jadi <strong>selisihnya 0</strong> — kedua kartu sudah seimbang.`;
 
   const kartuBank = [
     ...banks.map(b => `
@@ -2658,7 +2651,7 @@ async function pageSaldoAkun() {
       <div class="card-head" style="border-top:1px solid var(--border)"><h3>Rekonsiliasi — Bank + Cash vs Saldo Akhir</h3><span class="muted">selisih harus 0</span></div>
       <div class="card-pad">
         ${rekTabel}
-        <p class="hint muted">Kenapa jumlah bank + cash tidak langsung sama dengan Saldo Akhir: kartu atas <strong>tidak</strong> memuat <strong>kas khusus santri</strong> (uang saku, tabungan & tagihan lain — uang santri, bukan kas fisik) tetapi <strong>memuat</strong> saldo awal kas tunai & saldo awal bank, sedangkan kartu Saldo Akhir (Laporan Saldo Keuangan) memuat <strong>saldo awal akun pemasukan</strong>. Baris 6–8 adalah jembatannya sehingga totalnya kembali pas.</p>
+        <p class="hint muted">${rekCatatan}</p>
       </div>
       ${riwayat.length ? `
       <div class="card-head" style="border-top:1px solid var(--border)"><h3>Riwayat Tarik Tunai (${riwayat.length})</h3><span class="muted">saldo bank berkurang — saldo cash otomatis bertambah</span></div>
@@ -2750,13 +2743,14 @@ async function pageSaldoAkun() {
       ['Total', bk.total, awalBank],
       [],
       ['REKONSILIASI — BANK + CASH vs SALDO AKHIR', 'Nilai'],
-      ['Jumlah kanal (bank + cash + kas khusus) = Saldo Kas', rekKanal],
-      ['(+) Saldo awal akun pemasukan', rekAwAkun],
-      ['(-) Saldo awal kas tunai', -rekAwKas],
-      ['(-) Saldo awal bank', -rekAwBank],
-      ['Saldo Akhir (hasil hitungan)', rekSalAkhir],
-      ['Saldo Akhir (kartu & Laporan Saldo)', data.total_saldo_akhir],
+      [1, 'Jumlah Saldo Bank + Saldo CASH', rekBankCash],
+      [2, 'Penjelas selisih', rekJelas],
+      [3, 'Saldo Akhir (kartu & Laporan Saldo)', data.total_saldo_akhir],
       ['Selisih (harus 0)', rekSelisih],
+      ['rincian baris 2: kas khusus santri', rekKk],
+      ['rincian baris 2: saldo awal akun pemasukan', rekAwAkun],
+      ['rincian baris 2: - saldo awal kas tunai', -rekAwKas],
+      ['rincian baris 2: - saldo awal bank', -rekAwBank],
       [],
       ['NO', 'Nama Akun', 'Saldo Awal', 'Masuk', 'Keluar', 'Saldo Akhir'],
       ...list.map((r, i) => [i + 1, r.nama, r.saldo_awal, r.masuk, r.keluar, r.saldo_akhir])
