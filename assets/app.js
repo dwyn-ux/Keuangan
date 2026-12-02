@@ -421,6 +421,37 @@ $('#btnPetunjuk').onclick = () => terapkanPetunjuk(document.body.classList.conta
   terapkanPetunjuk(simpan === '1');
 })();
 
+/* ---------------- Sorotan cahaya mengikuti kursor di atas kartu ----------------
+   Mengisi var --mx/--my (pakai CSS) supaya radial-gradient emas ikut kursor.
+   Dibatasi requestAnimationFrame agar geser kursor di tabel panjang tetap ringan. */
+(() => {
+  let raf = 0, px = -500, py = -500, el = null;
+  function terapkan() {
+    raf = 0;
+    if (!el) return;
+    if (!el.isConnected) { el = null; return; }
+    const r = el.getBoundingClientRect();
+    el.style.setProperty('--mx', (px - r.left) + 'px');
+    el.style.setProperty('--my', (py - r.top) + 'px');
+  }
+  function lepas() {
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    if (el) { el.style.removeProperty('--mx'); el.style.removeProperty('--my'); el = null; }
+  }
+  document.addEventListener('pointermove', (e) => {
+    const t = e.target;
+    const c = (t && typeof t.closest === 'function') ? t.closest('.card, .stat') : null;
+    if (c !== el) {
+      if (el) { el.style.removeProperty('--mx'); el.style.removeProperty('--my'); }
+      el = c;
+    }
+    px = e.clientX; py = e.clientY;
+    if (el && !raf) raf = requestAnimationFrame(terapkan);
+  }, { passive: true });
+  document.documentElement.addEventListener('pointerleave', lepas, { passive: true });
+  window.addEventListener('blur', lepas);
+})();
+
 /* ---------------- Header info ---------------- */
 /* Tahun aktif (server) — isi TGL_ACUAN/TAHUN_AKTIF + dropdown pojok kanan atas */
 async function muatTahun() {
@@ -8253,8 +8284,9 @@ async function kwitansiCanvas(x, set) {
   });
   const [imLogo, imTtd, imCap, imBukti] = await Promise.all([muatImg(set.logo), muatImg(set.ttd_bendahara), muatImg(set.cap), muatImg(x.bukti_transfer)]);
 
-  const HIJAU = '#17512b', HIJAU2 = '#2f7a41', LEMBUT = '#e4f0e0';
-  const TEKS = '#0f2e1a', TEKS2 = '#3f5b46', GARIS = '#b9cfc0';
+  const HIJAU = '#e8b93a', HIJAU2 = '#6b5009', LEMBUT = '#fbf6ea';
+  const TEKS = '#16130d', TEKS2 = '#5a5240', GARIS = '#d8c9a0';
+  const DARK = '#1a1200', KERTAS = '#ffffff', EMAS_T = '#6b5009';
   const W = 880, S = 2;
   const M = 20;                        // margin isi
   const SIDE = imBukti ? 240 : 0;      // lebar kolom foto bukti transfer
@@ -8281,7 +8313,7 @@ async function kwitansiCanvas(x, set) {
   cv.width = W * S; cv.height = H * S;
   const g = cv.getContext('2d');
   g.scale(S, S);
-  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  g.fillStyle = KERTAS; g.fillRect(0, 0, W, H);
   if (sk < 1) { g.translate((W - W * sk) / 2, 0); g.scale(sk, sk); }
 
   const setFont = (o) => {
@@ -8316,18 +8348,18 @@ async function kwitansiCanvas(x, set) {
     return t + '…';
   };
 
-  /* ---------- kop hijau (lebar penuh) ---------- */
+  /* ---------- kop emas (lebar penuh) ---------- */
   kotak(0, 0, W, 66, HIJAU);
   if (imLogo) {
     g.drawImage(imLogo, 16, 11, 44, 44);
   } else {
     kotak(16, 11, 44, 44, '#ffffff');
-    txt((set.logo_teks || 'PP').toUpperCase().slice(0, 3), 38, 34, { bold: true, size: 15, align: 'center', base: 'middle', color: HIJAU });
+    txt((set.logo_teks || 'PP').toUpperCase().slice(0, 3), 38, 34, { bold: true, size: 15, align: 'center', base: 'middle', color: '#6b5009' });
   }
-  txt(nAtas, 72, 28, { size: 13.5, color: '#e7f1e8' });
-  txt(String(nBawah).toUpperCase(), 72, 52, { bold: true, size: 21, color: '#ffffff' });
-  txt('Nomor Bukti Kas Masuk :', W - M, 26, { size: 12, align: 'right', color: '#cfe3d2' });
-  txt(x.no_bkm, W - M, 52, { bold: true, size: 19, align: 'right', color: '#ffffff' });
+  txt(nAtas, 72, 28, { size: 13.5, color: '#4a3a08' });
+  txt(String(nBawah).toUpperCase(), 72, 52, { bold: true, size: 21, color: DARK });
+  txt('Nomor Bukti Kas Masuk :', W - M, 26, { size: 12, align: 'right', color: '#4a3a08' });
+  txt(x.no_bkm, W - M, 52, { bold: true, size: 19, align: 'right', color: DARK });
   kotak(0, 63, W, 3, HIJAU2);            /* aksen tipis di bawah kop */
 
   let y = 66;
@@ -8342,12 +8374,12 @@ async function kwitansiCanvas(x, set) {
     wKw -= spK;
     const cxx = x0 + wid / 2, lineY = y + 26;
     const dL = cxx - wKw / 2 - 14, dR = cxx + wKw / 2 + 14;
-    const diamond = (dx, dy, s) => { g.save(); g.translate(dx, dy); g.rotate(Math.PI / 4); g.fillStyle = HIJAU; g.fillRect(-s / 2, -s / 2, s, s); g.restore(); };
-    garis(x0 + 8, lineY, dL - 5, lineY, 2, HIJAU);
-    garis(dR + 5, lineY, xEnd - 8, lineY, 2, HIJAU);
+    const diamond = (dx, dy, s) => { g.save(); g.translate(dx, dy); g.rotate(Math.PI / 4); g.fillStyle = HIJAU2; g.fillRect(-s / 2, -s / 2, s, s); g.restore(); };
+    garis(x0 + 8, lineY, dL - 5, lineY, 2, HIJAU2);
+    garis(dR + 5, lineY, xEnd - 8, lineY, 2, HIJAU2);
     diamond(dL, lineY, 7);
     diamond(dR, lineY, 7);
-    setFont({ ...fK, align: 'left', color: HIJAU });
+    setFont({ ...fK, align: 'left', color: EMAS_T });
     let tx = cxx - wKw / 2;
     for (const c of judulKw) { g.fillText(c, tx, lineY + 9); tx += g.measureText(c).width + spK; }
     setFont({ bold: true, size: 10.5, align: 'center', color: TEKS2 });
@@ -8357,10 +8389,10 @@ async function kwitansiCanvas(x, set) {
 
   /* ---------- judul section (dihiasi garis tipis di kedua sisi) ---------- */
   const judul = 'Keterangan dan Rincian';
-  setFont({ bold: true, size: 15, align: 'center', color: HIJAU });
+  setFont({ bold: true, size: 15, align: 'center', color: EMAS_T });
   const wJudul = g.measureText(judul).width;
   const cxJudul = x0 + wid / 2;
-  txt(judul, cxJudul, y + 26, { bold: true, size: 15, align: 'center', color: HIJAU });
+  txt(judul, cxJudul, y + 26, { bold: true, size: 15, align: 'center', color: EMAS_T });
   garis(x0 + 6, y + 21, cxJudul - wJudul / 2 - 16, y + 21, 1, GARIS);
   garis(cxJudul + wJudul / 2 + 16, y + 21, xEnd - 6, y + 21, 1, GARIS);
   y += 36;
@@ -8369,7 +8401,7 @@ async function kwitansiCanvas(x, set) {
   kotak(x0, y, wid, 68, LEMBUT);
   const c2 = x0 + Math.round(wid * 0.56);
   const infoRow = (lbl, val, ly, cx, maxW) => {
-    txt(lbl, cx, ly, { bold: true, size: 13, color: HIJAU });
+    txt(lbl, cx, ly, { bold: true, size: 13, color: EMAS_T });
     txt(':', cx + 76, ly, { size: 13, color: TEKS });
     txt(potong(val, maxW, { size: 13 }), cx + 90, ly, { size: 13, color: TEKS });
   };
@@ -8392,10 +8424,10 @@ async function kwitansiCanvas(x, set) {
 
   /* jumlah */
   kotak(x0, y, wid, 38, HIJAU);
-  txt('Jumlah', x0 + 12, y + 25, { bold: true, size: 14.5, color: '#ffffff' });
-  txt(':', colK, y + 25, { bold: true, size: 14.5, color: '#ffffff' });
-  txt('Rp', x0 + wid - 140, y + 25, { bold: true, size: 14.5, align: 'right', color: '#ffffff' });
-  txt(angkaKw(x.nominal), x0 + wid - 12, y + 25, { bold: true, size: 16.5, align: 'right', color: '#ffffff' });
+  txt('Jumlah', x0 + 12, y + 25, { bold: true, size: 14.5, color: DARK });
+  txt(':', colK, y + 25, { bold: true, size: 14.5, color: DARK });
+  txt('Rp', x0 + wid - 140, y + 25, { bold: true, size: 14.5, align: 'right', color: DARK });
+  txt(angkaKw(x.nominal), x0 + wid - 12, y + 25, { bold: true, size: 16.5, align: 'right', color: DARK });
   y += 38 + 8;
 
   /* terbilang */
@@ -8408,17 +8440,17 @@ async function kwitansiCanvas(x, set) {
   if (kek.length) {
     y += 6;
     kotak(x0, y, wid, 30, HIJAU);
-    txt('Kekurangan Biaya Pendidikan', x0 + wid / 2, y + 20, { bold: true, size: 14.5, align: 'center', color: '#ffffff' });
+    txt('Kekurangan Biaya Pendidikan', x0 + wid / 2, y + 20, { bold: true, size: 14.5, align: 'center', color: DARK });
     y += 30;
     kotak(x0, y, wid, 26, HIJAU2);
     txt('Keterangan dan Rincian', x0 + wid / 2, y + 18, { bold: true, size: 12.5, align: 'center', color: '#ffffff' });
     y += 26;
     kek.forEach(k => barisRinci(k.nama, k.nominal, false));
     kotak(x0, y, wid, 42, HIJAU);
-    txt('Total Kekurangan Biaya Pendidikan', x0 + 12, y + 27, { bold: true, size: 13.5, color: '#ffffff' });
-    txt(':', colK + 60, y + 27, { bold: true, size: 13.5, color: '#ffffff' });
-    txt('Rp', x0 + wid - 140, y + 27, { bold: true, size: 13.5, align: 'right', color: '#ffffff' });
-    txt(angkaKw(totalKek), x0 + wid - 12, y + 27, { bold: true, size: 15.5, align: 'right', color: '#ffffff' });
+    txt('Total Kekurangan Biaya Pendidikan', x0 + 12, y + 27, { bold: true, size: 13.5, color: DARK });
+    txt(':', colK + 60, y + 27, { bold: true, size: 13.5, color: DARK });
+    txt('Rp', x0 + wid - 140, y + 27, { bold: true, size: 13.5, align: 'right', color: DARK });
+    txt(angkaKw(totalKek), x0 + wid - 12, y + 27, { bold: true, size: 15.5, align: 'right', color: DARK });
     y += 42 + 6;
   }
 
@@ -8457,9 +8489,9 @@ async function kwitansiCanvas(x, set) {
 
   /* ---------- kolom foto bukti transfer (kanan) ---------- */
   if (SIDE) {
-    kotak(CW, 66, SIDE, LH - 66, '#fbfdfb');
+    kotak(CW, 66, SIDE, LH - 66, LEMBUT);
     garis(CW, 66, CW, LH, 1.5, GARIS);
-    txt('Bukti Transfer', CW + SIDE / 2, 66 + 26, { bold: true, size: 14, align: 'center', color: HIJAU });
+    txt('Bukti Transfer', CW + SIDE / 2, 66 + 26, { bold: true, size: 14, align: 'center', color: EMAS_T });
     const bx = CW + 16, bw = SIDE - 32, by = 66 + 44, bh = LH - by - 18;
     const r = Math.min(bw / imBukti.width, bh / imBukti.height);
     const iw = imBukti.width * r, ih = imBukti.height * r;
@@ -8581,7 +8613,7 @@ async function svgKePNG(url) {
   } catch (e) { return ''; }
 }
 
-async function domJPG(elId, label) {
+async function domJPG(elId, label, bg) {
   const asli = document.getElementById(elId);
   if (!asli) { throw new Error(label + ' belum dipilih'); }
   /* offsetWidth/Height = satuan internal (tidak ikut zoom halaman) — getBoundingClientRect
@@ -8612,7 +8644,7 @@ async function domJPG(elId, label) {
     for (const p of rs) { if (p.startsWith('--')) vars += p + ':' + rs.getPropertyValue(p).trim() + ';'; }
   } catch (e) {}
   const wrapStyle = vars
-    + 'box-sizing:border-box;margin:0;padding:0;background:#fff;color:' + sb.color
+    + 'box-sizing:border-box;margin:0;padding:0;background:' + (bg || '#fff') + ';color:#16130d'
     + ';font-family:' + sb.fontFamily + ';font-size:' + sb.fontSize + ';line-height:' + sb.lineHeight + ';';
 
   /* ukur tinggi clone pada container offscreen (lebar eksplisit) */
@@ -8754,8 +8786,9 @@ async function kwitansiBkkCanvas(j, set) {
     muatImg(set.logo), muatImg(set.ttd_bendahara), muatImg(set.ttd_mudir), muatImg(set.cap), muatImg(sisi), muatImg(ttdP)
   ]);
 
-  const HIJAU = '#17512b', HIJAU2 = '#2f7a41', HL = '#dcecdc';
-  const TEKS = '#0f2e1a', TEKS2 = '#3f5b46', GARIS = '#b9cfc0';
+  const HIJAU = '#e8b93a', HIJAU2 = '#6b5009', HL = '#f3e7c8';
+  const TEKS = '#16130d', TEKS2 = '#5a5240', GARIS = '#d8c9a0';
+  const DARK = '#1a1200', KERTAS = '#ffffff', EMAS_T = '#6b5009';
   const W = 880, S = 2;
   const M = 20;
   const SIDE = imSisi ? 240 : 0;
@@ -8781,7 +8814,7 @@ async function kwitansiBkkCanvas(j, set) {
   cv.width = W * S; cv.height = H * S;
   const g = cv.getContext('2d');
   g.scale(S, S);
-  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  g.fillStyle = KERTAS; g.fillRect(0, 0, W, H);
   if (sk < 1) { g.translate((W - W * sk) / 2, 0); g.scale(sk, sk); }
 
   const setFont = (o) => {
@@ -8822,19 +8855,19 @@ async function kwitansiBkkCanvas(j, set) {
     g.drawImage(imLogo, 16, 17, 44, 44);
   } else {
     kotak(16, 17, 44, 44, '#ffffff');
-    txt((set.logo_teks || 'PP').toUpperCase().slice(0, 3), 38, 39, { bold: true, size: 15, align: 'center', base: 'middle', color: HIJAU });
+    txt((set.logo_teks || 'PP').toUpperCase().slice(0, 3), 38, 39, { bold: true, size: 15, align: 'center', base: 'middle', color: '#6b5009' });
   }
-  txt(set.nama_pesantren || '-', CW / 2 + 30, 32, { bold: true, size: 17, align: 'center', color: '#ffffff' });
-  txt('LEMBAGA SOSIAL, PENDIDIKAN, DAN DAKWAH', CW / 2 + 30, 50, { size: 12, align: 'center', color: '#dcebdd' });
-  txt(set.alamat || '-', CW / 2 + 30, 66, { size: 12, align: 'center', color: '#dcebdd' });
+  txt(set.nama_pesantren || '-', CW / 2 + 30, 32, { bold: true, size: 17, align: 'center', color: DARK });
+  txt('LEMBAGA SOSIAL, PENDIDIKAN, DAN DAKWAH', CW / 2 + 30, 50, { size: 12, align: 'center', color: '#4a3a08' });
+  txt(set.alamat || '-', CW / 2 + 30, 66, { size: 12, align: 'center', color: '#4a3a08' });
   kotak(0, 75, CW, 3, HIJAU2);            /* aksen tipis di bawah kop */
 
   if (SIDE) {
     kotak(CW, 0, SIDE, 78, HL);
     /* bungkus judul sisi bila panjang */
-    setFont({ bold: true, size: 13, color: HIJAU });
-    const jsLines = bungkus(judulSisi, SIDE - 20, { bold: true, size: 13, color: HIJAU });
-    jsLines.forEach((ln, i) => txt(ln, CW + SIDE / 2, 34 + i * 16, { bold: true, size: 13, align: 'center', color: HIJAU }));
+    setFont({ bold: true, size: 13, color: EMAS_T });
+    const jsLines = bungkus(judulSisi, SIDE - 20, { bold: true, size: 13, color: EMAS_T });
+    jsLines.forEach((ln, i) => txt(ln, CW + SIDE / 2, 34 + i * 16, { bold: true, size: 13, align: 'center', color: EMAS_T }));
   }
 
   let y = 78;
@@ -8845,8 +8878,8 @@ async function kwitansiBkkCanvas(j, set) {
   txt(j.no_bkk || '-', xEnd, y + 20, { bold: true, size: 14, align: 'right', color: '#ffffff' });
   y += 30;
   kotak(0, y, CW, 28, HIJAU);
-  txt(set.nama_pesantren || '-', x0 + 4, y + 18, { size: 13, color: '#ffffff' });
-  txt('No Nota : ' + (j.no_bkk || '-'), xEnd, y + 18, { size: 13, align: 'right', color: '#ffffff' });
+  txt(set.nama_pesantren || '-', x0 + 4, y + 18, { size: 13, color: DARK });
+  txt('No Nota : ' + (j.no_bkk || '-'), xEnd, y + 18, { size: 13, align: 'right', color: DARK });
   y += 28 + 14;
 
   /* ---------- info: Jumlah / Terbilang / Tanggal / Dibayarkan ---------- */
@@ -8854,10 +8887,10 @@ async function kwitansiBkkCanvas(j, set) {
     txt(lbl, x0, y + 18, { size: 13.5, color: TEKS });
     txt(':', x0 + 158, y + 18, { size: 13.5, color: TEKS });
     if (hl) {
-      setFont({ size: 13.5, bold: true, color: HIJAU });
+      setFont({ size: 13.5, bold: true, color: EMAS_T });
       const tw = g.measureText(val).width;
       kotak(x0 + 170, y + 4, tw + 16, 22, HL);
-      txt(val, x0 + 178, y + 19, { size: 13.5, bold: true, color: HIJAU });
+      txt(val, x0 + 178, y + 19, { size: 13.5, bold: true, color: EMAS_T });
     } else {
       txt(potong(val, wid - 180, { size: 13.5 }), x0 + 170, y + 18, { size: 13.5, color: TEKS });
     }
@@ -8873,10 +8906,10 @@ async function kwitansiBkkCanvas(j, set) {
   const colJ = x0, colS = x0 + Math.round(wid * 0.28), colU = x0 + Math.round(wid * 0.55), colK = x0 + Math.round(wid * 0.70);
   const hT = 30;
   kotak(x0, y, wid, hT, HIJAU);
-  txt('Jenis Pengeluaran', colJ + 8, y + 20, { bold: true, size: 12.5, color: '#ffffff' });
-  txt('Saldo Dari', colS + 8, y + 20, { bold: true, size: 12.5, color: '#ffffff' });
-  txt('Jumlah', colU + 8, y + 20, { bold: true, size: 12.5, color: '#ffffff' });
-  txt('Ket', colK + 8, y + 20, { bold: true, size: 12.5, color: '#ffffff' });
+  txt('Jenis Pengeluaran', colJ + 8, y + 20, { bold: true, size: 12.5, color: DARK });
+  txt('Saldo Dari', colS + 8, y + 20, { bold: true, size: 12.5, color: DARK });
+  txt('Jumlah', colU + 8, y + 20, { bold: true, size: 12.5, color: DARK });
+  txt('Ket', colK + 8, y + 20, { bold: true, size: 12.5, color: DARK });
   y += hT;
   const hB = 32;
   kotak(x0, y, wid, hB, '#ffffff');
@@ -8887,8 +8920,8 @@ async function kwitansiBkkCanvas(j, set) {
   y += hB;
   const hF = 30;
   kotak(x0, y, wid, hF, HIJAU);
-  txt('Total', colJ + 8, y + 20, { bold: true, size: 13, color: '#ffffff' });
-  txt('Rp ' + angkaKw(j.nominal), colU + 8, y + 20, { bold: true, size: 13, color: '#ffffff' });
+  txt('Total', colJ + 8, y + 20, { bold: true, size: 13, color: DARK });
+  txt('Rp ' + angkaKw(j.nominal), colU + 8, y + 20, { bold: true, size: 13, color: DARK });
   y += hF + 26;
 
   /* ---------- tanda tangan: Mudir | Dikeluarkan | Penerima ---------- */
