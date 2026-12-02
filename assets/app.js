@@ -6218,6 +6218,26 @@ async function pageGaji() {
   });
 }
 
+/* Pesan WhatsApp Surat Tagihan — inti surat ringkas: tanpa KOP & tanda tangan,
+   rincian cukup jumlah total (sapaan, Yth. wali, nomor + total, salam penutup) */
+function pesanSuratTagihan(o) {
+  const nama  = String(o.nama || '').trim();
+  const total = Number(o.total) || 0;
+  const set   = o.set || {};
+  return [
+    'Assalamualaikum.' + (nama ? ' ' + nama : ''),
+    '',
+    'Yth. Bapak/Ibu/Wali Ananda' + (nama ? ' ' + nama : ''),
+    '',
+    'Berikut kami sampaikan tagihan administrasi yang harus dibayarkan (pembayaran paling lambat tanggal 5 setiap bulannya):',
+    '',
+    'Terlampir Surat Tagihan No. ' + String(o.nomor || '') + (total > 0 ? ' sebesar ' + fmt(total) : '') + '.',
+    '',
+    "Wassalamu'alaikum warahmatullahi wabarakatuh.",
+    '- ' + String(set.nama_pesantren || '')
+  ].join('\n');
+}
+
 /* =========================================================
    SURAT TAGIHAN SANTRI — surat resmi tagihan belum lunas
    ========================================================= */
@@ -6428,55 +6448,25 @@ async function pageSuratTagihan() {
     btn.disabled = false;
   };
 
-  /* --- kirim WhatsApp --- */
-  $('#st-wa').onclick = () => {
+  /* --- kirim WhatsApp: langsung antre + gambar surat, tanpa dialog pilihan --- */
+  $('#st-wa').onclick = async () => {
     if (!st) return;
     const v = nilaiInput();
     if (!v.nomor) return toast('Isi nomor surat dulu (klik Cetak utk menerbitkan)', 'error');
-    const pesanDefault = `Assalamualaikum.${st.nama ? ' ' + st.nama : ''}\nTerlampir Surat Tagihan No. ${v.nomor}${total ? ' sebesar ' + fmt(total) : ''}.\n- ${set.nama_pesantren}`;
-    openModal('Kirim Surat Tagihan ' + v.nomor, `
-      <div class="form-grid">
-        <div class="field full"><label>Nama Santri</label><input id="sw-nama" value="${esc(st.nama)}"></div>
-        <div class="field full"><label>No. WA Wali <span class="muted">(otomatis dari Data Santri)</span></label><input id="sw-hp" value="${esc(st.no_wa || '')}" placeholder="08123456789"></div>
-        <div class="field full"><label>Pesan</label><textarea id="sw-pesan" style="min-height:110px">${esc(pesanDefault)}</textarea></div>
-        <div class="field full">
-          <label class="gen-kolom" style="text-transform:none;font-size:13px;color:var(--text)">
-            <input type="checkbox" id="sw-gambar" checked> Lampirkan gambar surat (JPG)
-          </label>
-          <span class="hint">Gambar disimpan di server & diambil bot dari antrean — pastikan folder <code>data/surat</code> bisa ditulis.</span>
-        </div>
-      </div>
-      <p class="hint muted" style="margin-top:10px">Pilihan <strong>Antre ke Bot</strong> menyimpan pesan ke antrean server (diproses bot WA Web). <strong>WhatsApp (wa.me)</strong> membuka aplikasi WhatsApp; <strong>WhatsApp Web</strong> membuka web.whatsapp.com di browser — gambar dikirim manual.</p>`,
-      `<button class="btn" onclick="closeModal()">Batal</button>
-       <button class="btn" id="sw-web">🖥️ WhatsApp Web</button>
-       <button class="btn" id="sw-open">📱 WhatsApp (wa.me)</button>
-       <button class="btn btn-primary" id="sw-antre">📤 Antre ke Bot</button>`, 560);
-
-    const bukaWa = (base) => {
-      const hp = ($('#sw-hp').value || '').trim();
-      if (!hp) return toast('Nomor WhatsApp wajib diisi', 'error');
-      const n = normWa(hp);
-      if (!n || n.length < 10) return toast('Nomor WhatsApp tidak valid', 'error');
-      window.open(base + '?phone=' + n + '&text=' + encodeURIComponent($('#sw-pesan').value), '_blank');
-    };
-    $('#sw-web').onclick  = () => bukaWa('https://web.whatsapp.com/send');
-    $('#sw-open').onclick = () => bukaWa('https://wa.me');
-    $('#sw-antre').onclick = async () => {
-      const hp = ($('#sw-hp').value || '').trim();
-      if (!hp) return toast('Nomor WhatsApp wajib diisi', 'error');
-      const lampir = $('#sw-gambar').checked;
-      try {
-        const btn = $('#sw-antre'); btn.disabled = true; btn.textContent = 'Mengirim…';
-        const gambar = lampir ? await suratJPG() : '';
-        await API.post('/api/surat-tagihan?act=kirim-wa', {
-          nomor: v.nomor, santri_id: st.id,
-          nama: $('#sw-nama').value.trim(), no_hp: hp,
-          pesan: $('#sw-pesan').value.trim(), total, gambar
-        });
-        closeModal();
-        toast('Surat masuk antrean kirim WhatsApp');
-      } catch (e) { toast(e.message, 'error'); const b = $('#sw-antre'); if (b) { b.disabled = false; b.textContent = '📤 Antre ke Bot'; } }
-    };
+    const hp = String(st.no_wa || '').trim();
+    if (!hp) return toast('Tidak ada No WA wali untuk santri ini — isi dulu di Data Santri', 'error');
+    const btn = $('#st-wa');
+    btn.disabled = true;
+    try {
+      const pesan  = pesanSuratTagihan({ nama: st.nama, nomor: v.nomor, total, set });
+      const gambar = await suratJPG();
+      await API.post('/api/surat-tagihan?act=kirim-wa', {
+        nomor: v.nomor, santri_id: st.id,
+        nama: st.nama, no_hp: hp, pesan, total, gambar
+      });
+      toast('Surat Tagihan masuk antrean kirim WhatsApp');
+    } catch (e) { toast(e.message, 'error'); }
+    finally { if (btn.isConnected) btn.disabled = false; }
   };
 }
 

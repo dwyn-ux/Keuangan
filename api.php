@@ -4943,10 +4943,14 @@ if ($p === 'surat-tagihan') {
 
         $pesan = trim((string)($body['pesan'] ?? ''));
         if ($pesan === '') {
-            $pesan = "Assalamualaikum Wr. Wb." . ($nama !== '' ? ' ' . $nama : '') . "\n";
-            $pesan .= "Terlampir Surat Tagihan No. " . $no;
-            if ($total > 0) { $pesan .= " sebesar " . rupiah($total); }
-            $pesan .= ".\nMohon pembayarannya diproses. Terima kasih.\n- " . (string)($db['pengaturan']['nama_pesantren'] ?? '');
+            /* inti surat ringkas — sama dgn pesanSuratTagihan() di assets/app.js */
+            $nama1 = str_replace(["\r", "\n"], ' ', $nama);
+            $pesan = "Assalamualaikum." . ($nama1 !== '' ? ' ' . $nama1 : '') . "\n\n"
+                   . "Yth. Bapak/Ibu/Wali Ananda" . ($nama1 !== '' ? ' ' . $nama1 : '') . "\n\n"
+                   . "Berikut kami sampaikan tagihan administrasi yang harus dibayarkan (pembayaran paling lambat tanggal 5 setiap bulannya):\n\n"
+                   . "Terlampir Surat Tagihan No. " . $no . ($total > 0 ? ' sebesar ' . rupiah($total) : '') . ".\n\n"
+                   . "Wassalamu'alaikum warahmatullahi wabarakatuh.\n"
+                   . "- " . (string)($db['pengaturan']['nama_pesantren'] ?? '');
         }
 
         /* simpan gambar surat (dataURL → JPG) */
