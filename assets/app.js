@@ -2578,6 +2578,10 @@ async function pageSaldoAkun() {
     ? `${f.dari ? tglLabel(f.dari) : 'Awal'} s/d ${f.sampai ? tglLabel(f.sampai) : 'Sekarang'}`
     : 'Seluruh periode';
 
+  /* baris "Saldo awal" kartu Saldo CASH = input Saldo Awal Kas Tunai (pengaturan.saldo_awal),
+     BUKAN saldo awal akun pemasukan; tahun carry-over tak punya input → pakai saldo awal efektif */
+  const awalCash = Number(bk.carry) ? (bk.saldo_awal_cash || 0) : (bk.saldo_awal_kas_tunai || 0);
+
   const kartuBank = [
     ...banks.map(b => `
       <div class="stat">
@@ -2592,7 +2596,7 @@ async function pageSaldoAkun() {
         <div class="stat-ico">💵</div>
         <div class="stat-label">Saldo CASH</div>
         <div class="stat-value ${bk.cash < 0 ? 'neg' : ''}" style="font-size:19px">${fmt(bk.cash)}</div>
-        <div class="stat-sub">Saldo awal ${fmt(bk.saldo_awal_cash || 0)}</div>
+        <div class="stat-sub">Saldo awal${Number(bk.carry) ? '' : ' kas tunai'} ${fmt(awalCash)}</div>
         <div class="stat-sub">kas fisik — tanpa uang saku, tabungan &amp; tagihan lain</div>
         ${Number(bk.kas_khusus) ? `<div class="stat-sub">Kas khusus santri ${fmt(bk.kas_khusus)}</div>` : ''}
       </div>`
@@ -2746,7 +2750,7 @@ function modalSaldoAwalBank(bk) {
     : `<div class="field"><label>Saldo Awal Kas Tunai (Rp)</label><input type="number" id="ab-cas" step="1000" value="${Number(bk.saldo_awal_kas_tunai) || 0}"></div>
        <div class="field"><label>Total Saldo Awal Bank</label><input id="ab-total" readonly value="0"></div>
        ${['BRI', 'BSI', 'BPD'].map(k => `<div class="field"><label>Saldo Awal ${k} (Rp)</label><input type="number" id="ab-${k.toLowerCase()}" step="1000" value="${Number(awal[k]) || 0}"></div>`).join('')}
-       <p class="hint muted">Kas tunai + saldo awal akun pemasukan = <strong>Saldo awal Saldo CASH</strong> (saldo awal uang saku, tabungan &amp; tagihan lain tidak ikut — bukan kas fisik); saldo awal bank menambah <strong>Saldo Kas total</strong> (transaksi & tarik tunai menghitung di atasnya).</p>`;
+       <p class="hint muted">Nilai <strong>Saldo Awal Kas Tunai</strong> ini tampil sebagai baris <em>Saldo awal kas tunai</em> di kartu Saldo CASH; saldo awal akun pemasukan (Kelola Akun) ikut menambah <strong>total Saldo CASH</strong> tapi tidak ditampilkan di baris itu (saldo awal uang saku, tabungan &amp; tagihan lain juga tidak ikut — bukan kas fisik), dan saldo awal bank menambah <strong>Saldo Kas total</strong> (transaksi & tarik tunai menghitung di atasnya).</p>`;
   openModal('⚙ Saldo Awal Bank', isi, carry
     ? `<button class="btn" onclick="closeModal()">Tutup</button>`
     : `<button class="btn" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="ab-simpan">✔ Simpan</button>`);
