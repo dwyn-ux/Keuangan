@@ -6,11 +6,16 @@
 
 /* =========================================================
  * DATA PER TAHUN
- *   db.json         → data GLOBAL (santri, pengaturan, akun, login, kategori, …)
- *   data/tahun/Y.json → data keuangan tahun Y (jurnal, tagihan, pembayaran, …)
+ *   db.json           → data GLOBAL (pengaturan, akun, login, kategori, guru, …)
+ *   data/tahun/Y.json → data tahun Y (jurnal, tagihan, pembayaran, …) + IDENTITAS
+ *                       tahun Y: santri & kreditur (salinan per tahun — id sama
+ *                       agar riwayat wali/tagihan tetap nyambung) + tahun_ajaran
  * Dropdown tahun di pojok kanan atas menentukan tahun AKTIF (berlaku untuk
- * semua sesi: admin, wali, UPJ, bot WA & cetak PDF). Tahun baru otomatis
- * memakai SALDO AWAL = saldo akhir tahun sebelumnya (lihat db_saldo_awal_tahun).
+ * semua sesi: admin, wali, UPJ, bot WA & cetak PDF). Tahun baru otomatis:
+ *   • memakai SALDO AWAL = saldo akhir tahun sebelumnya (db_saldo_awal_tahun)
+ *   • MENYALIN santri, kreditur, rekap insentif & tahun ajaran dari tahun
+ *     sebelumnya, tetapi NOMINAL TAGIHAN (spp/infaq/laundry/dll) direset 0
+ *     — lihat db_baca, db_salin_santri, db_salin_kreditur.
  * ========================================================= */
 /** Tahun pertama aplikasi — dasar saldo awal (kas manual, kolom Data Santri) */
 const TAHUN_PERTAMA = 2026;
@@ -19,10 +24,15 @@ function db_file(): string {
     return __DIR__ . '/data/db.json';
 }
 
-/** Kunci data yang disimpan PER TAHUN (semuanya berisi tanggal/periode) */
+/**
+ * Kunci data yang disimpan PER TAHUN.
+ * Kelompok keuangan (berisi tanggal/periode) + identitas tahun (santri, kreditur)
+ * yang di-SALIN antar tahun (id sama) supaya riwayat wali/tagihan tetap nyambung.
+ */
 function db_kunci_tahun(): array {
     return ['jurnal', 'tagihan', 'pembayaran', 'transaksi', 'tarik_tunai',
-            'pembagian', 'gaji', 'insentif_rekap', 'surat_terbit'];
+            'pembagian', 'gaji', 'insentif_rekap', 'surat_terbit',
+            'santri', 'kreditur'];
 }
 
 function db_tahun_dir(): string {
@@ -69,12 +79,55 @@ function db_master_baca(): array {
     return $d;
 }
 
+/**
+ * Pindahkan IDENTITAS (santri, kreditur) dari db.json ke data/tahun/TAHUN_PERTAMA.json
+ * — sekali jalan, idempoten (digabung per id, tidak ada yang hilang). Sekalian
+ * menyalin tahun ajaran lama ke file tahun dasar supaya nilainya tidak ikut
+ * berubah saat tahun ajaran di tahun lain diedit.
+ * @return bool true bila db.json perlu ditulis ulang
+ */
+function db_pindah_identitas(array &$m): bool {
+    $ada = false;
+    foreach (['santri', 'kreditur'] as $k) {
+        if (!empty($m[$k]) && is_array($m[$k])) { $ada = true; break; }
+    }
+    if (!$ada) { return false; }
+
+    $f = db_tahun_file(TAHUN_PERTAMA);
+    $j = null;
+    if (file_exists($f)) {
+        $j = json_decode((string)file_get_contents($f), true);
+        if (!is_array($j)) { $j = null; }
+    }
+    if ($j === null) { $j = ['tahun' => TAHUN_PERTAMA]; }
+
+    foreach (['santri', 'kreditur'] as $k) {
+        if (empty($m[$k]) || !is_array($m[$k])) { continue; }
+        foreach ($m[$k] as $rec) {
+            if (!is_array($rec) || (string)($rec['id'] ?? '') === '') { continue; }
+            $dup = false;
+            foreach (($j[$k] ?? []) as $e) {
+                if (is_array($e) && (string)($e['id'] ?? '') === (string)$rec['id']) { $dup = true; break; }
+            }
+            if (!$dup) { $j[$k][] = $rec; }
+        }
+        unset($m[$k]);
+    }
+    if (!isset($j['tahun_ajaran'])) {
+        $ta = trim((string)($m['pengaturan']['tahun_ajaran'] ?? ''));
+        if ($ta !== '') { $j['tahun_ajaran'] = $ta; }
+    }
+    db_tulis_json($f, $j);
+    return true;
+}
+
 /** Data global (db.json) — kunci tahun selalu diambil dari file tahun, bukan dari sini */
 function db_baca_master(): array {
     $c = &db_cache_master();
     if ($c === null) {
         $c = db_master_baca();
-        $pindah = db_tahun_migrasi($c);
+        $pindah = db_pindah_identitas($c);           // santri/kreditur → data/tahun/2026.json
+        if (db_tahun_migrasi($c)) { $pindah = true; }
         foreach (db_kunci_tahun() as $k) { unset($c[$k]); }
         unset($c['saldo_awal_tahun']);
         if ($pindah) { db_tulis_json(db_file(), $c); }   // bersihkan db.json sekali jalan
@@ -103,16 +156,19 @@ function db_tahun_dari_rec(string $kunci, array $rec): int {
 /**
  * Gabungkan baris data ber-tahun ($sumber berisi kunci tahun) ke file
  * data/tahun/<tahun>.json (digabung per id — idempoten, tidak ada yang hilang).
+ * Identitas (santri, kreditur) TIDAK punya tanggal → selalu ke $tahunDefault,
+ * karena tahun barunya adalah salinan tahun sebelumnya (bukan data baru).
  * @return bool true bila ada baris yang benar-benar ditulis
  */
-function db_tahun_gabung(array $sumber): bool {
+function db_tahun_gabung(array $sumber, int $tahunDefault = TAHUN_PERTAMA): bool {
     $dir = db_tahun_dir();
     if (!is_dir($dir)) { @mkdir($dir, 0755, true); }
     $baca = []; $simpan = [];
     foreach (db_kunci_tahun() as $k) {
+        $identitas = ($k === 'santri' || $k === 'kreditur');
         foreach (($sumber[$k] ?? []) as $rec) {
             if (!is_array($rec)) { continue; }
-            $y = db_tahun_dari_rec($k, $rec);
+            $y = $identitas ? $tahunDefault : db_tahun_dari_rec($k, $rec);
             if (!isset($baca[$y])) {
                 $f   = db_tahun_file($y);
                 $j   = file_exists($f) ? json_decode((string)file_get_contents($f), true) : null;
@@ -207,6 +263,14 @@ function db_baca_tahun(int $tahun): array {
     return $out;
 }
 
+/** Isi file tahun apa adanya (null bila file tidak ada/rusak) — membedakan "key kosong" vs "file belum ada" */
+function db_baca_tahun_raw(int $tahun): ?array {
+    $f = db_tahun_file($tahun);
+    if (!file_exists($f)) { return null; }
+    $j = json_decode((string)file_get_contents($f), true);
+    return is_array($j) ? $j : null;
+}
+
 /** Tahun aktif (global) — bila belum pernah diatur: file tahun terbaru, else max(2026, tahun sekarang) */
 function db_tahun(): int {
     $c = &db_cache_tahun();
@@ -236,15 +300,20 @@ function db_tahun_set(int $tahun): void {
     $s = [];
 }
 
-/** Daftar tahun di dropdown: 2026 … tahun sekarang+1, ditambah file tahun yang sudah ada */
+/**
+ * Daftar tahun di dropdown: 2026 … max(tahun sekarang+1, file tahun terakhir+1).
+ * +1 dari file terakhir membuat tahun berikutnya SELALU tersedia begitu sebuah
+ * tahun dibuat (mis. 2027.json ada → 2028 ikut muncul, walau belum waktunya).
+ */
 function db_tahun_daftar(): array {
     $set = [];
-    $akhir = max(TAHUN_PERTAMA, (int)date('Y') + 1);
-    for ($y = TAHUN_PERTAMA; $y <= $akhir; $y++) { $set[$y] = true; }
+    $maksFile = 0;
     foreach (glob(db_tahun_dir() . '/*.json') ?: [] as $f) {
         $y = (int)basename($f, '.json');
-        if ($y >= TAHUN_PERTAMA) { $set[$y] = true; }
+        if ($y >= TAHUN_PERTAMA) { $set[$y] = true; if ($y > $maksFile) { $maksFile = $y; } }
     }
+    $akhir = max(TAHUN_PERTAMA, (int)date('Y') + 1, $maksFile + 1);
+    for ($y = TAHUN_PERTAMA; $y <= $akhir; $y++) { $set[$y] = true; }
     $set[db_tahun()] = true;
     $out = array_keys($set);
     sort($out);
@@ -280,12 +349,125 @@ function db_terapkan_nama_akun(array $db): array {
 /** Gabungan data global + data tahun $tahun + saldo awal carry-over tahun tsb */
 function db_baca(int $tahun): array {
     $db = db_baca_master();
+    $raw = db_baca_tahun_raw($tahun);
     foreach (db_baca_tahun($tahun) as $k => $v) { $db[$k] = $v; }
+
+    /* IDENTITAS TAHUN — file tahun baru (2027 dst) belum memuat santri/kreditur/
+       rekap insentif → disalin dari tahun sebelumnya. array_key_exists (bukan
+       empty) supaya tahun yang sengaja dikosongkan admin TIDAK disalin ulang. */
+    if ($tahun > TAHUN_PERTAMA) {
+        $prev = null;
+        $ambil = function () use ($tahun, &$prev) {
+            if ($prev === null) { $prev = db_baca($tahun - 1); }
+            return $prev;
+        };
+        if (!is_array($raw) || !array_key_exists('santri', $raw)) {
+            $db['santri'] = db_salin_santri($ambil()['santri']);
+        }
+        if (!is_array($raw) || !array_key_exists('kreditur', $raw)) {
+            $db['kreditur'] = db_salin_kreditur($ambil());
+        }
+        if (!is_array($raw) || !array_key_exists('insentif_rekap', $raw)) {
+            $db['insentif_rekap'] = $ambil()['insentif_rekap'];
+        }
+    }
+
+    /* TAHUN AJARAN per tahun (kop cetak/PDF) — nilai tersimpan di file tahun */
+    $ta = is_array($raw) ? trim((string)($raw['tahun_ajaran'] ?? '')) : '';
+    if ($ta === '' && $tahun === TAHUN_PERTAMA) {
+        $ta = trim((string)(db_baca_master()['pengaturan']['tahun_ajaran'] ?? ''));
+    }
+    if ($ta === '') { $ta = ($tahun - 1) . '/' . $tahun; }
+    $db['pengaturan']['tahun_ajaran'] = $ta;
+
     $db = db_terapkan_nama_akun($db);
     unset($db['saldo_awal_tahun']);
     $sa = db_saldo_awal_tahun($tahun);
     if ($sa !== null) { $db['saldo_awal_tahun'] = $sa; }
     return $db;
+}
+
+/** Salin daftar santri ke tahun baru: identitas & saldo awal ikut, NOMINAL TAGIHAN direset 0 */
+function db_salin_santri(array $src): array {
+    $reset = [];
+    foreach (tagihan_kolom() as $k) { $reset[] = $k['key']; }
+    $out = [];
+    foreach ($src as $s) {
+        if (!is_array($s)) { continue; }
+        $c = $s;
+        foreach ($reset as $k) { $c[$k] = 0.0; }
+        $out[] = $c;
+    }
+    return $out;
+}
+
+/**
+ * Saldo akhir hutang tiap kreditur untuk tahun berjalan — saldo awal + pinjaman
+ * (akun "Hutang") − angsuran (akun "Biaya Angsuran Hutang"), seluruh jurnal
+ * tanpa filter tanggal. Rumus sama dengan p=kreditur GET (api.php).
+ * @return array [kreditur_id => float]
+ */
+function kreditur_saldo_akhir(array $db): array {
+    $akunMasuk  = akun_resolve($db, 'Hutang');
+    $akunKeluar = akun_resolve($db, 'Biaya Angsuran Hutang');
+    $list = [];
+    foreach (($db['kreditur'] ?? []) as $k) {
+        if (!is_array($k)) { continue; }
+        $id = (string)($k['id'] ?? '');
+        if ($id === '') { continue; }
+        $list[$id] = ['nama' => (string)($k['nama'] ?? ''),
+                      'saldo_awal' => (float)($k['saldo_awal'] ?? 0),
+                      'masuk' => 0.0, 'keluar' => 0.0];
+    }
+    $byNama = [];
+    foreach ($list as $id => $k) { $byNama[lower($k['nama'])] = $id; }
+
+    foreach (($db['jurnal'] ?? []) as $x) {
+        if (!is_array($x)) { continue; }
+        $arah = ($x['arah'] ?? 'masuk') === 'keluar' ? 'keluar' : 'masuk';
+        if ($arah === 'masuk') {
+            $akunX = trim((string)($x['akun'] ?? ''));
+            if ($akunX === '') { $akunX = akun_dari_tagihan((string)($x['tagihan_jenis'] ?? ''), $db); }
+            if ($akunX !== $akunMasuk) { continue; }
+        } elseif (trim((string)($x['akun'] ?? '')) !== $akunKeluar) {
+            continue;
+        }
+        $nKred = trim((string)($x['nama'] ?? ''));
+        if ($nKred === '') { $nKred = trim((string)($x['dibayarkan'] ?? '')); }
+        if ($nKred === '') { continue; }
+        $kid = $byNama[lower($nKred)] ?? '';
+        if ($kid === '') { continue; }
+        $n = (float)($x['nominal'] ?? 0);
+        if ($arah === 'masuk') { $list[$kid]['masuk'] += $n; }
+        else                   { $list[$kid]['keluar'] += $n; }
+    }
+    $out = [];
+    foreach ($list as $id => $k) { $out[$id] = $k['saldo_awal'] + $k['masuk'] - $k['keluar']; }
+    return $out;
+}
+
+/** Salin kreditur dari db tahun sebelumnya — saldo awal = saldo akhir hutang tahun itu */
+function db_salin_kreditur(array $prev): array {
+    $akhir = kreditur_saldo_akhir($prev);
+    $out = [];
+    foreach (($prev['kreditur'] ?? []) as $k) {
+        if (!is_array($k)) { continue; }
+        $id = (string)($k['id'] ?? '');
+        $c = $k;
+        $c['saldo_awal'] = (float)($akhir[$id] ?? (float)($k['saldo_awal'] ?? 0));
+        $out[] = $c;
+    }
+    return $out;
+}
+
+/**
+ * Materialisasi file tahun: bila belum memuat identitas (santri), salin dari
+ * db_baca lalu tulis. Dipakai saat admin memilih tahun baru (tanpa dialog).
+ */
+function db_tahun_siapkan(int $tahun, array $db): void {
+    $raw = db_baca_tahun_raw($tahun);
+    if (is_array($raw) && array_key_exists('santri', $raw)) { return; }
+    db_save($db);
 }
 
 function db_default(): array {
@@ -345,6 +527,9 @@ function db_save(array $db): void {
         unset($db[$k]);
     }
     unset($db['saldo_awal_tahun']);
+    /* Tahun Ajaran ikut ke file tahun (kop cetak) — beda tahun boleh beda nilai */
+    $ta = trim((string)($db['pengaturan']['tahun_ajaran'] ?? ''));
+    if ($ta !== '') { $tahunData['tahun_ajaran'] = $ta; }
     $db['tahun_aktif'] = $tahun;
     db_simpan_master($db);
     db_tulis_json(db_tahun_file($tahun), ['tahun' => $tahun] + $tahunData);

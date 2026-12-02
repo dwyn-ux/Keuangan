@@ -61,23 +61,41 @@ public_html/
 │   └── sesi/         # Kredensial WhatsApp (dibuat otomatis)
 └── data/
     ├── .htaccess     # Ditolak diakses langsung
-    ├── db.json       # Data GLOBAL — profil, santri, akun, pengguna, sesi, counters
-    ├── tahun/        # Data KEUANGAN PER TAHUN (jurnal, tagihan, pembayaran, transaksi, …)
-    │   ├── 2026.json #   satu file per tahun; saldo awal tahun berikutnya = saldo akhir tahun ini
+    ├── db.json       # Data GLOBAL — profil, akun, pengguna, sesi, counters
+    ├── tahun/        # Data PER TAHUN (keuangan + identitas tahun)
+    │   ├── 2026.json #   jurnal, tagihan, … + SANTRI & KREDITUR (salinan) + tahun ajaran
     │   └── …
     ├── kwitansi/     # PNG kwitansi untuk lampiran bot (dibuat otomatis)
     └── surat/        # JPG surat tagihan untuk lampiran bot (dibuat otomatis)
 ```
 
-**Data per tahun.** Sejak refactor, catatan keuangan yang ber-tanggal (`jurnal`, `tagihan`,
-`pembayaran`, `transaksi`, `tarik_tunai`, `pembagian`, `gaji`, `insentif_rekap`,
-`surat_terbit`) disimpan di `data/tahun/<tahun>.json` — bukan lagi di `db.json`.
-Tahun **aktif** disimpan global di `db.json` (`tahun_aktif`) dan dipilih lewat
-**dropdown tahun di pojok kanan atas** (`p=tahun`); berlaku untuk semua sesi (admin,
-wali, UPJ, bot WA & cetak PDF). Tahun 2026 adalah tahun pertama (`TAHUN_PERTAMA`) —
-**saldo awal tahun berikutnya dihitung ulang setiap saat** dari saldo akhir tahun
-sebelumnya (carry-over), bukan snapshot. Data lama di `db.json` dimigrasikan otomatis
-sekali jalan saat pertama dibuka.
+**Data per tahun.** Catatan keuangan ber-tanggal (`jurnal`, `tagihan`, `pembayaran`,
+`transaksi`, `tarik_tunai`, `pembagian`, `gaji`, `insentif_rekap`, `surat_terbit`) **dan
+identitas tahun** (`santri`, `kreditur`) disimpan di `data/tahun/<tahun>.json` — bukan
+lagi di `db.json`. Tahun **aktif** disimpan global di `db.json` (`tahun_aktif`) dan
+dipilih lewat **dropdown tahun di pojok kanan atas** (`p=tahun`); berlaku untuk semua
+sesi (admin, wali, UPJ, bot WA & cetak PDF). Tahun 2026 adalah tahun pertama
+(`TAHUN_PERTAMA`) — **saldo awal tahun berikutnya dihitung ulang setiap saat** dari
+saldo akhir tahun sebelumnya (carry-over), bukan snapshot. Data lama di `db.json`
+dimigrasikan otomatis sekali jalan saat pertama dibuka.
+
+**Tahun baru (2027, 2028, …) punya data sendiri.** Memilih tahun yang belum ada
+isinya (tanpa dialog) langsung menyiapkan file tahunnya:
+
+| Ikut dari tahun sebelumnya | Dikosongkan (diisi sendiri) |
+| --- | --- |
+| **Santri** — `id`, `nis`, `nama`, `kelas`, `no_wa`/`telepon`, `status`, kolom custom, `nominal_us`, `saldo_awal_us`/`_tab`/`_lain`. **`id` tidak berubah** supaya riwayat wali & tagihan tetap nyambung. | Seluruh **nominal tagihan** (`spp_01..12`, `infaq_01..12`, `laundry_01..12`, `administrasi_awal`, `wakaf`, `daftar_ulang`, `tunggakan_*`, `akhirusanah`, `study_tour`, `bimbel`, `rihlah`) → **0** |
+| **Kreditur** — `id`, `nama`, `catatan`; `saldo_awal` = **saldo akhir hutang tahun sebelumnya** (`saldo awal + pinjaman − angsuran`) | `jurnal`, `tagihan`, `pembayaran`, `transaksi`, `tarik_tunai`, `pembagian`, `gaji`, `surat_terbit` |
+| **Rekap insentif** (`insentif_rekap`) — disalin apa adanya (periode ikut) | |
+| **Tahun Ajaran** (`pengaturan.tahun_ajaran`) — otomatis `2026/2027` untuk 2027, bisa diedit di **Pengaturan** tanpa mengubah tahun lain | |
+| **Saldo awal** kas tunai, bank, per-akun pemasukan & kas khusus per santri — **carry-over dinamis**, dihitung dari saldo akhir tahun sebelumnya | |
+
+Salinan disimpan saat pertama kali tahun itu ditulis (`db_tahun_siapkan`), sehingga
+edit di tahun baru **tidak mengubah tahun lama**. Bila file tahun sudah memuat key
+`santri` (meski kosong), salinan tidak dijalankan lagi — mengosongkan data santri di
+tahun itu akan tetap kosong. Kolom **Saldo Awal Kas Khusus** di form Edit Santri
+dikunci pada tahun carry-over (angkanya dihitung server), sehingga `p=santri`
+mengembalikan angka yang benar.
 
 ## 📱 Bot WhatsApp (opsional)
 
@@ -112,9 +130,9 @@ Bot WA Web memproses **antrean kirim** dari tombol **Kirim WhatsApp** Kwitansi &
 - `p=pengguna` — **admin only**: GET daftar akun (`{id, peran, username, nama, santri_id, nama_santri, kelas, no_wa, aktif, …}`); POST `{peran:'admin'|'wali'|'upj', username, sandi, nama, santri_id, aktif}` (wali wajib `santri_id`; **upj tanpa `santri_id`** — `nama` jadi nama tampilan, `peran` selain ketiganya → 400 `Peran tidak valid (admin | wali | upj)`; username min. 3 & unik, sandi min. 4); `&id=` PUT (field mana pun — username/sandi boleh dikosongkan agar tidak diubah; peran admin terakhir & akun sendiri terlindungi) / DELETE (tidak bisa menghapus akun yang sedang login & admin terakhir; sesi akun itu ikut dicabut)
 - `p=wali` — **portal wali santri** (admin memakai `&santri_id=`, wali sendiri otomatis pakai santrinya): GET `sub=ringkas` → `santri, profil, saldo{uang_saku, tabungan, tagihan_lain, total}, tagihan_bulan{periode, jumlah, total, dibayar, sisa, persen, rows[]}, tunggakan{jumlah, total, rows[]}, sisa_semua`; GET `sub=tagihan&periode=&status=` → `rekap[]` per periode + `ringkas{jumlah,total,dibayar,sisa}` + `list[]` {label, jenis, nominal, dibayar, sisa, status, riwayat[]} — **admin** boleh `&santri_id=` lain, **wali** diabaikan/dipaksa ke santrinya sendiri; GET `sub=mutasi&akun=uang-saku|tabungan|tagihan-lain&dari=&sampai=&arah=masuk|keluar` → `saldo_awal, saldo_akhir, total_masuk, total_keluar, jumlah, list[]` (saldo berjalan tiap baris)
 - `p=pengaturan` — GET/PUT profil & saldo awal (termasuk `wa_bridge_url`, `wa_bridge_key` utk panel Koneksi WA Bridge)
-- `p=tahun` — **data per tahun**: GET → `{aktif, daftar[], periode, tanggal}` (`aktif` = tahun aktif, `daftar` = pilihan dropdown 2026…tahun sekarang+1, `periode`/`tanggal` = acuan bulan & tanggal default form mengikuti tahun aktif); POST `{tahun}` **ganti tahun aktif** (admin — semua data keuangan yang dibaca/tulis ikut tahun terpilih; tahun baru otomatis punya saldo awal carry-over dari tahun sebelumnya). GET juga diizinkan untuk wali & UPJ
+- `p=tahun` — **data per tahun**: GET → `{aktif, daftar[], periode, tanggal, carry}` (`aktif` = tahun aktif, `daftar` = pilihan dropdown 2026…tahun terakhir+1, `periode`/`tanggal` = acuan bulan & tanggal default form mengikuti tahun aktif, **`carry`** = true bila tahun aktif memakai saldo awal carry-over → form Edit Santri mengunci kolom Saldo Awal Kas Khusus); POST `{tahun}` **ganti tahun aktif** (admin — semua data keuangan yang dibaca/tulis ikut tahun terpilih; tahun baru otomatis punya saldo awal carry-over **plus salinan santri/kreditur/rekap insentif/tahun ajaran dari tahun sebelumnya** — nominal tagihan direset 0, file tahun langsung ditulis tanpa dialog). GET juga diizinkan untuk wali & UPJ
 - `p=kategori` — GET/POST; `&id=` DELETE
-- `p=santri` — GET (`?q=&status=&kelas=`)/POST; `&id=` PUT/DELETE. Record memuat kolom tagihan + **saldo_awal_us, saldo_awal_tab, saldo_awal_lain, nominal_us**; GET menambah saldo berjalan per santri: **saldo_us / saldo_tab / saldo_lain** (saldo awal + mutasi jurnal) + **tagihan_lain** = `abs(saldo_lain)` bila saldo Tagihan Lain-lain **minus** (utang → ditampilkan sbg tagihan plus di Data Santri), **total_tagihan** = total kolom tagihan + `tagihan_lain`; PUT (dan import) menyinkronkan tagihan "Tagihan Lain" → balasan memuat `sinkron_tagihan_lain` `{buat, ubah, hapus}`
+- `p=santri` — GET (`?q=&status=&kelas=`)/POST; `&id=` PUT/DELETE. Record memuat kolom tagihan + **saldo_awal_us, saldo_awal_tab, saldo_awal_lain, nominal_us**; **`saldo_awal_*` selalu dihitung server** (tahun carry-over → saldo akhir tahun sebelumnya; tahun dasar → nilai tersimpan), GET menambah saldo berjalan per santri: **saldo_us / saldo_tab / saldo_lain** (saldo awal + mutasi jurnal) + **tagihan_lain** = `abs(saldo_lain)` bila saldo Tagihan Lain-lain **minus** (utang → ditampilkan sbg tagihan plus di Data Santri), **total_tagihan** = total kolom tagihan + `tagihan_lain`; PUT (dan import) menyinkronkan tagihan "Tagihan Lain" → balasan memuat `sinkron_tagihan_lain` `{buat, ubah, hapus}`
 - `p=santri&act=import` — POST `{rows[], overwrite}` import Excel (baris hasil parse)
 - `p=kolom-custom` — GET/POST; `&id=` PUT/DELETE (kolom tagihan tambahan)
 - `p=akun` — **kelola akun pemasukan & pengeluaran** (pilihan jurnal): GET → `{pemasukan[], pengeluaran[], peta{nama_asli→nama_kini}, sistem[], terikat[], baru[], saldo{nama→nominal}}` (daftar **gabungan akun bawaan + akun tambahan**; `sistem` = akun terkunci 6 akun kas khusus, `terikat` = akun yang jadi target pemetaan tagihan iuran, `baru` = akun tambahan buatan user; `saldo` = **saldo awal manual** per akun yang sudah diatur); POST `{jenis:'masuk'|'keluar', nama, saldo_awal?}` tambah akun (201; nama ganda → 400); PUT `{nama_lama, nama_baru}` **ganti nama** → cascade ke `jurnal.akun`, `jurnal.sumber_dana`, `pembagian` & daftar kas diperbarui (akun sistem → 400, nama sudah terpakai akun lain → 400), **atau `{nama_lama, saldo_awal}` simpan saldo awal akun** (rekaman `db['akun']` dibuat otomatis untuk akun bawaan; nilai ikut pindah saat rename; **nilai boleh minus** — mis. akun `Hutang` — tanpa batas `min` di UI) — saldo awal menambah/mengurangi **saldo akhir** pada `p=saldo-akun` **dan Saldo Kas** (`p=dashboard` `saldo`/`saldo_awal`), tetapi **tidak** menambah `p=saldo-bank` `cash`/`total` (bukan kas fisik); DELETE `?nama=` **hapus akun** (bawaan → ditandai nonaktif, akun tambahan → rekaman dihapus; ditolak bila masih dipakai jurnal/pembagian, bila akun sistem, atau bila akun terikat pemetaan tagihan)
@@ -146,8 +164,8 @@ Bot WA Web memproses **antrean kirim** dari tombol **Kirim WhatsApp** Kwitansi &
 
 ## 💾 Backup & Keamanan Data
 
-- Data global (profil, santri, akun, pengguna, sesi) tersimpan di **`data/db.json`**; catatan keuangan ber-tanggal di **`data/tahun/<tahun>.json`** — keduanya ditulis atomik + lock.
-- Unduh backup kapan saja dari **Pengaturan → Backup**, pulihkan lewat **Restore** — **akun login & sesi aktif tidak ikut ditimpa** backup, reset, maupun data demo. Backup selalu memuat **semua tahun**, jadi pindah hosting tidak kehilangan tahun lama.
+- Data global (profil, akun, pengguna, sesi) tersimpan di **`data/db.json`**; data per tahun — catatan keuangan **dan identitas `santri`/`kreditur` + tahun ajaran** — di **`data/tahun/<tahun>.json`** — keduanya ditulis atomik + lock.
+- Unduh backup kapan saja dari **Pengaturan → Backup**, pulihkan lewat **Restore** — **akun login & sesi aktif tidak ikut ditimpa** backup, reset, maupun data demo. Backup selalu memuat **semua tahun** (termasuk salinan santri/kreditur tiap tahun), jadi pindah hosting tidak kehilangan tahun lama; backup format lama (data menempel di root) tetap didukung — `santri`/`kreditur`-nya masuk ke tahun aktif **dan** ke tahun dasar (2026).
 
 ## 🔐 Login, Hak Akses & Keamanan Data
 

@@ -70,6 +70,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 let TGL_ACUAN = '';
 let TAHUN_AKTIF = 0;
 let TAHUN_DAFTAR = [];
+/* true = tahun aktif memakai saldo awal carry-over (2027 dst) — kolom saldo awal
+   kas khusus di Data Santri dihitung server & input-nya dikunci */
+let TAHUN_CARRY = false;
 const today = () => {
   if (TGL_ACUAN) return TGL_ACUAN;
   const d = new Date();
@@ -460,6 +463,7 @@ async function muatTahun() {
 function terapkanTahun(t) {
   TAHUN_AKTIF = Number(t && t.aktif) || TAHUN_AKTIF;
   TAHUN_DAFTAR = (t && Array.isArray(t.daftar)) ? t.daftar.map(Number) : TAHUN_DAFTAR;
+  TAHUN_CARRY = !!(t && t.carry);
   TGL_ACUAN = String((t && t.tanggal) || '');
   const sel = $('#tahunPilih');
   if (sel) {
@@ -7041,8 +7045,11 @@ function formSantri(s, custom) {
   custom = custom || STATE.santriCustom || [];
   const n = (v) => (Number(v) || 0) !== 0 ? Number(v) : '';
   const blokJudul = (t) => `<div class="form-sec"><h4>${t}</h4></div>`;
+  /* Tahun carry (2027 dst): saldo awal kas khusus dihitung server dari saldo akhir
+     tahun sebelumnya → input dikunci supaya tidak menampilkan/menyimpan angka basi */
+  const kunciAwal = (k) => TAHUN_CARRY && String(k.key || '').indexOf('saldo_awal_') === 0;
   const inp = (k, label) => `<div class="field"><label title="${esc(k.nama)}">${esc(label || k.nama)}</label>
-    <input class="sf-num" type="number" data-key="${k.key}" data-cus="${k.cus ? 1 : ''}" value="${n(nilaiSantri(b, k.key))}" min="0" step="1000" placeholder="0"></div>`;
+    <input class="sf-num" type="number" data-key="${k.key}" data-cus="${k.cus ? 1 : ''}" value="${n(nilaiSantri(b, k.key))}" min="0" step="1000" placeholder="0"${kunciAwal(k) ? ' disabled' : ''}></div>`;
 
   openModal(b.id ? 'Edit Santri — ' + b.nama : 'Tambah Santri', `
     <div class="form-grid">
@@ -7066,7 +7073,9 @@ function formSantri(s, custom) {
       <div class="grid-num n3">${KD.lain.map(k => inp(k)).join('')}</div>
       ${blokJudul('Saldo Awal Kas Khusus & Pembagian Uang Saku')}
       <div class="grid-num n3">${KASK.map(k => inp(k, k.nama)).join('')}</div>
-      <p class="hint muted" style="grid-column:1/-1;margin:-2px 0 4px">Saldo awal adalah angka pembuka saldo uang saku / tabungan / tagihan lain santri (mutasi jurnal dijumlahkan di atasnya). Nominal Pembagian dipakai otomatis sebagai nominal tiap santri pada fitur 💰 Pembagian Uang Saku.</p>
+      <p class="hint muted" style="grid-column:1/-1;margin:-2px 0 4px">${TAHUN_CARRY
+        ? 'Tahun ini saldo awal uang saku / tabungan / tagihan lain dihitung otomatis dari saldo akhir tahun sebelumnya, jadi kolomnya terkunci. Nominal Pembagian Uang Saku tetap bisa diedit.'
+        : 'Saldo awal adalah angka pembuka saldo uang saku / tabungan / tagihan lain santri (mutasi jurnal dijumlahkan di atasnya). Nominal Pembagian dipakai otomatis sebagai nominal tiap santri pada fitur 💰 Pembagian Uang Saku.'}</p>
       ${custom.length ? blokJudul('Kolom Custom') + `<div class="grid-num n3">${custom.map(c => inp({ key: c.key, nama: c.nama, cus: true })).join('')}</div>` : ''}
     </div>`,
     `<button class="btn" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="sf-save">💾 Simpan</button>`, 940);
@@ -7082,6 +7091,7 @@ function formSantri(s, custom) {
     };
     if (!payload.nama) return toast('Nama wajib diisi', 'error');
     $$('.sf-num').forEach(i => {
+      if (i.disabled) return;   /* kolom terkunci (saldo awal tahun carry) — jangan dikirim */
       const v = i.value === '' ? 0 : Number(i.value);
       if (i.dataset.cus) payload.custom[i.dataset.key] = v;
       else payload[i.dataset.key] = v;
@@ -9207,7 +9217,7 @@ async function pagePengaturan() {
             <div class="field full"><label>Alamat / Sekretariat</label><textarea id="p-alamat">${esc(p.alamat)}</textarea></div>
             <div class="field"><label>Web (kop surat)</label><input id="p-web" value="${esc(p.web || '')}" placeholder="ponpesashshidiq.com"></div>
             <div class="field"><label>Telp/Hp (kop surat)</label><input id="p-telp" value="${esc(p.telp || '')}" placeholder="085642010902"></div>
-            <div class="field"><label>Tahun Ajaran</label><input id="p-ta" value="${esc(p.tahun_ajaran)}" placeholder="2025/2026"></div>
+            <div class="field"><label>Tahun Ajaran</label><input id="p-ta" value="${esc(p.tahun_ajaran)}" placeholder="2025/2026"><span class="hint">Berlaku untuk tahun aktif saja — tiap tahun (2026, 2027, …) menyimpan Tahun Ajaran sendiri untuk kop cetak/PDF.</span></div>
             <div class="field"><label>Logo Teks (2-3 huruf)</label><input id="p-logo" value="${esc(p.logo_teks)}" maxlength="3" placeholder="PP"></div>
             <div class="field"><label>Kota (footer kwitansi)</label><input id="p-kota" value="${esc(p.kota || '')}" placeholder="Ngawen"><span class="hint">Dipakai utk "Kota, tanggal" pada kwitansi.</span></div>
             <div class="field"><label>Saldo Awal Kas (Rp)</label><input type="number" id="p-saldo" value="${p.saldo_awal}" step="1000"><span class="hint">Saldo kas tunai/cash sebelum transaksi dicatat — saldo awal tiap bank diatur lewat tombol ⚙ Saldo Awal di Saldo Akun Pemasukan.</span></div>

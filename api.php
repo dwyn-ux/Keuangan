@@ -1313,6 +1313,9 @@ if ($p === 'tahun') {
             'daftar'  => db_tahun_daftar(),
             'periode' => db_periode_sekarang($db),
             'tanggal' => db_tanggal_sekarang($db),
+            /* true = tahun ini memakai saldo awal carry-over (2027 dst) →
+               kolom saldo awal di Data Santri dihitung server, input disembunyikan */
+            'carry'   => isset($db['saldo_awal_tahun']),
         ]);
     }
     if ($method === 'POST') {
@@ -1322,11 +1325,15 @@ if ($p === 'tahun') {
         if (!in_array($tahun, db_tahun_daftar(), true)) { fail('Tahun tidak tersedia'); }
         db_tahun_set($tahun);
         $db = db_load();   // muat ulang: tahun aktif baru + saldo awal carry-over
+        /* tahun baru yang belum ada file-nya → tulis sekarang berisi salinan
+           santri/kreditur/rekap insentif (tanpa dialog, langsung otomatis) */
+        db_tahun_siapkan($tahun, $db);
         out([
             'aktif'   => db_tahun(),
             'daftar'  => db_tahun_daftar(),
             'periode' => db_periode_sekarang($db),
             'tanggal' => db_tanggal_sekarang($db),
+            'carry'   => isset($db['saldo_awal_tahun']),
         ]);
     }
     fail('Method tidak diizinkan', 405);
@@ -1704,6 +1711,14 @@ if ($p === 'santri') {
             $s['saldo_us']   = (float)($saldoUS[$s['id']] ?? 0);
             $s['saldo_tab']  = (float)($saldoTab[$s['id']] ?? 0);
             $s['saldo_lain'] = (float)($saldoLain[$s['id']] ?? 0);
+            /* Tahun carry (2027 dst): saldo awal kas khusus dihitung server dari
+               saldo akhir tahun sebelumnya — nilai tersimpan diabaikan supaya
+               tampilan = angka yang benar. Tahun dasar tidak disentuh (sudah benar). */
+            if (isset($db['saldo_awal_tahun'])) {
+                $s['saldo_awal_us']   = saldo_awal_kas_khusus_santri($db, 'Uang Saku', $s['id'], $s['nama']);
+                $s['saldo_awal_tab']  = saldo_awal_kas_khusus_santri($db, 'Tabungan', $s['id'], $s['nama']);
+                $s['saldo_awal_lain'] = saldo_awal_kas_khusus_santri($db, 'Tagihan Lain-lain', $s['id'], $s['nama']);
+            }
             /* saldo Tagihan Lain-lain MINUS = utang santri → ditampilkan sbg tagihan plus (positif) di Data Santri */
             $s['tagihan_lain'] = $s['saldo_lain'] < 0 ? abs($s['saldo_lain']) : 0.0;
             $s['total_tagihan'] = santri_total_tagihan($s, $db) + $s['tagihan_lain'];
@@ -5859,14 +5874,27 @@ if ($p === 'restore' && $method === 'POST') {
         $tahunData = $body['tahun_data'];
         unset($body['tahun_data']);
     }
-    /* kunci tahun tidak ikut db.json — dipisah dulu lalu ditulis ke file tahunnya */
+    /* kunci tahun tidak ikut db.json — dipisah dulu lalu ditulis ke file tahunnya.
+       santri/kreditur (IDENTITAS per tahun) tidak ikut dipisah: tetap di $body
+       supaya db_save menulisnya ke tahun aktif, lalu digabung juga ke tahun dasar
+       agar rantai salin tahun berikutnya tetap punya sumber. */
     $kunciTahun = [];
     foreach (db_kunci_tahun() as $kT) {
+        if ($kT === 'santri' || $kT === 'kreditur') { continue; }
         if (isset($body[$kT]) && is_array($body[$kT])) { $kunciTahun[$kT] = $body[$kT]; }
         unset($body[$kT]);
     }
     unset($body['saldo_awal_tahun']);
     $db = array_merge(db_default(), $body);
+    /* backup tanpa identitas di root (format lama yang sudah berbasis file tahun)
+       → jangan menimpa identitas tahun aktif yang sudah ada dengan daftar kosong */
+    if (!array_key_exists('santri', $body) || !array_key_exists('kreditur', $body)) {
+        $akt = db_baca_tahun_raw(db_tahun());
+        if (is_array($akt)) {
+            if (!array_key_exists('santri', $body) && isset($akt['santri']))     { $db['santri'] = $akt['santri']; }
+            if (!array_key_exists('kreditur', $body) && isset($akt['kreditur'])) { $db['kreditur'] = $akt['kreditur']; }
+        }
+    }
     /* akun login & sesi aktif tidak ikut ditimpa backup (agar tidak keluar sendiri) */
     $db['sesi'] = $SESI_LAMA;
     if (empty($db['pengguna'])) { $db['pengguna'] = $PENGGUNA_LAMA; }
@@ -5881,6 +5909,10 @@ if ($p === 'restore' && $method === 'POST') {
     } elseif ($kunciTahun) {
         /* backup lama (satu tahun menempel di root) → digabung ke file tahunnya */
         db_tahun_gabung($kunciTahun);
+        /* identitas juga menempel ke tahun dasar supaya tahun berikutnya bisa menyalin */
+        if (!empty($db['santri']) || !empty($db['kreditur'])) {
+            db_tahun_gabung(['santri' => $db['santri'] ?? [], 'kreditur' => $db['kreditur'] ?? []], TAHUN_PERTAMA);
+        }
     }
     out(['ok' => true, 'pesan' => 'Backup berhasil dipulihkan']);
 }
