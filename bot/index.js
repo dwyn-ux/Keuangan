@@ -25,7 +25,7 @@
  *   - mengirim kwitansi/surat tagihan dari antrean kirim -> GET/POST api.php?p=kwitansi
  */
 const makeWASocket = require('@whiskeysockets/baileys').default;
-const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion } = require('@whiskeysockets/baileys');
+const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, fetchLatestWaWebVersion, WAMessageStatus } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const fs = require('fs');
 const path = require('path');
@@ -76,6 +76,26 @@ let sockAktif = null;
 let sambung = false;      // true saat connection === 'open'
 let jalanPollKode = false;
 let timerMulai = null;    // jadwal start() ulang — dicegah menumpuk bila 'close' berulang
+
+/* ---------- penyimpan pesan terkirim utk RETRY WhatsApp ----------
+   Bila penerima gagal mendekripsi pesan, WhatsApp meminta kami kirim ulang
+   (retry receipt) dan Baileys memanggil getMessage(key) utk mengambil isi pesan
+   aslinya. Tanpa penyimpanan ini retry gagal -> penerima terjebak
+   "Menunggu pesan ini. Tindakan ini mungkin membutuhkan waktu beberapa saat."
+   selamanya (penyebab resmi sesuai FAQ Baileys). Disimpan di memori & dibatasi
+   supaya hemat; id baris antre_wa ikut dicatat utk deteksi pengiriman gagal. */
+const pesanTerkirim = new Map();   // id pesan WA -> isi pesan (WAMessage.message)
+const antrePesan   = new Map();    // id pesan WA -> id baris antre_wa
+const MAKS_PESAN   = 2000;
+function simpanPesanTerkirim(key, isi, itemId) {
+  if (!key || !key.id || !isi) return;
+  pesanTerkirim.set(key.id, isi);
+  while (pesanTerkirim.size > MAKS_PESAN) pesanTerkirim.delete(pesanTerkirim.keys().next().value);
+  if (itemId) {
+    antrePesan.set(key.id, itemId);
+    while (antrePesan.size > MAKS_PESAN) antrePesan.delete(antrePesan.keys().next().value);
+  }
+}
 
 /* key utk server status (X-WA-Key) — kosong = server status terbuka */
 const KEY = String(process.env.WA_KEY || process.env.STATUS_KEY || KONFIG.wa_key || KONFIG.status_key || '');
@@ -156,7 +176,10 @@ function mulaiAntre() {
             if (buf.length > 100) pesan = { image: buf, caption: String(it.pesan || '') };
           }
         }
-        await sockAktif.sendMessage(jid, pesan);
+        const res = await sockAktif.sendMessage(jid, pesan);
+        /* simpan isi pesan SEBELUM menandai selesai — dipakai getMessage() saat
+           WhatsApp minta retry; id baris antre dicatat utk deteksi gagal ack */
+        simpanPesanTerkirim(res && res.key, res && res.message, it.id);
         await api({ p: 'kwitansi' }, { act: 'selesai', token, id: it.id });
         console.log('[kirim] ' + it.no_hp + ' (' + (it.tipe || 'kwitansi') + ' ' + (it.ref || it.no_bkm || '-') + ')');
       } catch (e) {
@@ -233,7 +256,10 @@ async function start() {
     version,
     logger: pino({ level: 'silent' }),
     printQRInTerminal: false,
-    browser: ['Keuangan Pondok', 'Chrome', '1.0.0']
+    browser: ['Keuangan Pondok', 'Chrome', '1.0.0'],
+    /* WA meminta ulang isi pesan bila penerima gagal mendekrpsi — tanpa ini
+       pesan permanen "Menunggu pesan ini…" di penerima (dokumentasi Baileys) */
+    getMessage: async (key) => (key && key.id ? (pesanTerkirim.get(key.id) || undefined) : undefined)
   });
 
   /* socket terbaru yang dipakai antrean kirim & poll kode pairing */
@@ -242,6 +268,29 @@ async function start() {
 
   sock.ev.on('creds.update', saveCreds);
   mulaiPollKode();
+
+  /* status pengiriman dari WhatsApp: pesan berstatus ERROR tidak sampai ke
+     penerima (sendMessage tetap sukses) — tandai baris antrean 'gagal' supaya
+     muncul di Riwayat Kirim & bisa dikirim ulang, bukan diam-diam 'terkirim'.
+     Jeda 1,2 dtk supaya baris sudah sempat jadi 'terkirim' lebih dulu. */
+  sock.ev.on('messages.update', (updates) => {
+    if (sock !== sockAktif) return;
+    for (const u of (updates || [])) {
+      const k = u && u.key;
+      const st = u && u.update ? u.update.status : undefined;
+      if (!k || !k.fromMe || !k.id || st === undefined || st === null) continue;
+      if (st >= WAMessageStatus.DELIVERY_ACK) { antrePesan.delete(k.id); continue; }
+      if (st !== WAMessageStatus.ERROR) continue;
+      const itemId = antrePesan.get(k.id);
+      antrePesan.delete(k.id);
+      if (!itemId || !token) continue;
+      console.error('[gagal-ack] WhatsApp menandai pesan gagal — antrean ' + itemId);
+      setTimeout(() => {
+        api({ p: 'kwitansi' }, { act: 'gagal', token, id: itemId, pesan: 'WhatsApp menandai pengiriman gagal — kirim ulang dari Riwayat Kirim' })
+          .catch(() => {});
+      }, 1200);
+    }
+  });
 
   sock.ev.on('connection.update', async (u) => {
     const { connection, lastDisconnect, qr } = u;
