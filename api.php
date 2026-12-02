@@ -4706,6 +4706,9 @@ if ($p === 'saldo-bank') {
             /* kas tunai saja — baris "Saldo awal kas tunai" di kartu & pra-isi modal
                (saldo awal akun pemasukan TIDAK ikut Saldo CASH) */
             'saldo_awal_kas_tunai' => (float)($db['pengaturan']['saldo_awal'] ?? 0),
+            /* saldo awal akun pemasukan (Kelola Akun) — jembatan kartu kanal → kartu Saldo Akhir,
+               dipakai tabel Rekonsiliasi di halaman Saldo Akun Pemasukan */
+            'saldo_awal_akun_pemasukan' => saldo_awal_akun_pemasukan($db),
             /* true → tahun > 2026, saldo awal bank/kas otomatis dari saldo akhir tahun sebelumnya */
             'carry'   => isset($db['saldo_awal_tahun']) && is_array($db['saldo_awal_tahun']),
         ]);
