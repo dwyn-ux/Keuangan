@@ -829,14 +829,16 @@ function saldo_awal_bank_total(array $db): float {
 }
 
 /**
- * Saldo awal kartu SALDO CASH (tanpa bank) = kas tunai + saldo awal akun pemasukan
- * + saldo awal kas khusus per santri (uang saku / tabungan / tagihan lain).
+ * Saldo awal kartu SALDO CASH (tanpa bank) = kas tunai + saldo awal akun pemasukan.
+ * Saldo awal kas khusus santri (uang saku / tabungan / tagihan lain) TIDAK ikut —
+ * uang santri bukan kas fisik sehingga tidak menambah saldo awal Saldo CASH.
  * Tampil sebagai baris "Saldo awal" di kartu Saldo CASH (Saldo Akun Pemasukan).
  */
 function saldo_awal_cash(array $db): float {
     if (isset($db['saldo_awal_tahun']) && is_array($db['saldo_awal_tahun'])) {
-        /* tahun > 2026: saldo awal kas = saldo akhir tahun sebelumnya − saldo awal bank */
-        return (float)($db['saldo_awal_tahun']['kas'] ?? 0) - saldo_awal_bank_carry($db);
+        /* tahun > 2026: saldo awal kas = saldo akhir tahun sebelumnya − saldo awal bank
+                          − saldo awal kas khusus (uang santri) */
+        return (float)($db['saldo_awal_tahun']['kas'] ?? 0) - saldo_awal_bank_carry($db) - saldo_awal_kas_khusus_total($db);
     }
     $v = (float)($db['pengaturan']['saldo_awal'] ?? 0);
     foreach (($db['akun'] ?? []) as $a) {
@@ -844,7 +846,6 @@ function saldo_awal_cash(array $db): float {
         if (!($a['aktif'] ?? true)) { continue; }
         $v += (float)($a['saldo_awal'] ?? 0);
     }
-    foreach (kas_khusus_akun_list() as $k) { $v += saldo_awal_kas_khusus($db, $k); }
     return $v;
 }
 
@@ -908,9 +909,10 @@ function hitung_saldo(array $db): array {
  *                      dari bank tersebut.
  * Saldo Kas (total)  = hitung_saldo — memuat saldo awal kas tunai + akun + kas khusus
  *                      + saldo awal bank + seluruh mutasi transaksi.
- * Cash (Saldo CASH)  = total − total saldo seluruh bank,
- *                      = kas fisik + uang saku + tabungan + tagihan lain-lain,
- *                      jadi jumlah 4 kartu = Saldo Kas.
+ * Cash (Saldo CASH)  = total − total saldo seluruh bank − saldo riil kas khusus
+ *                      (uang saku + tabungan + tagihan lain) → KAS FISIK saja,
+ *                      uang santri tidak menambah Saldo CASH, jadi
+ *                      4 kartu + saldo kas khusus = Saldo Kas.
  * Tarik tunai tidak ditransaksikan ke kas — hanya memindahkan bank → cash,
  * jadi total kas tidak berubah.
  */
@@ -935,13 +937,39 @@ function saldo_bank_cash(array $db): array {
     }
     $total = (float)hitung_saldo($db)['saldo'];
     $bank  = $kanal['BRI'] + $kanal['BSI'] + $kanal['BPD'];
+    $kk    = saldo_kas_khusus_total($db);   // uang santri — bukan kas fisik
     return [
         'BRI'   => $kanal['BRI'],
         'BSI'   => $kanal['BSI'],
         'BPD'   => $kanal['BPD'],
-        'Cas'   => $total - $bank,
+        'Cas'   => $total - $bank - $kk,
+        'kas_khusus' => $kk,
         'total' => $total,
     ];
+}
+
+/** Total saldo riil 3 akun kas khusus (uang saku + tabungan + tagihan lain) — anggota
+ *  terpisah dari Saldo CASH: saldo awal kolom Data Santri + seluruh mutasi jurnal. */
+function saldo_kas_khusus_total(array $db): float {
+    $t = 0.0;
+    foreach (kas_khusus_akun_list() as $akun) {
+        $t += saldo_awal_kas_khusus($db, $akun);
+        foreach (($db['jurnal'] ?? []) as $x) {
+            $arah  = (($x['arah'] ?? 'masuk') === 'keluar') ? 'keluar' : 'masuk';
+            $cocok = ($arah === 'masuk' && (string)($x['akun'] ?? '') === $akun)
+                  || ($arah === 'keluar' && (string)($x['sumber_dana'] ?? '') === $akun);
+            if (!$cocok) { continue; }
+            $t += $arah === 'masuk' ? (float)($x['nominal'] ?? 0) : -(float)($x['nominal'] ?? 0);
+        }
+    }
+    return $t;
+}
+
+/** Total saldo awal 3 akun kas khusus — tidak lagi menambah saldo awal Saldo CASH. */
+function saldo_awal_kas_khusus_total(array $db): float {
+    $t = 0.0;
+    foreach (kas_khusus_akun_list() as $akun) { $t += saldo_awal_kas_khusus($db, $akun); }
+    return $t;
 }
 
 /* =========================================================

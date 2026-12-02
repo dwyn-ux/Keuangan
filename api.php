@@ -4697,9 +4697,12 @@ if ($p === 'saldo-bank') {
             'banks'   => $banks,
             'cash'    => $s['Cas'],
             'total'   => $s['total'],
+            /* saldo riil 3 akun kas khusus — terpisah dari cash (uang santri bukan kas fisik) */
+            'kas_khusus' => $s['kas_khusus'],
             'riwayat' => array_reverse($db['tarik_tunai'] ?? []),
             'saldo_awal_bank' => $aw,
-            /* saldo awal kartu Saldo CASH = kas tunai + saldo awal akun + saldo awal kas khusus */
+            /* saldo awal kartu Saldo CASH = kas tunai + saldo awal akun pemasukan
+               (saldo awal uang saku/tabungan/tagihan lain TIDAK ikut) */
             'saldo_awal_cash'   => saldo_awal_cash($db),
             /* nilai kas tunai saja — pra-isi field modal (pengaturan.saldo_awal) */
             'saldo_awal_kas_tunai' => (float)($db['pengaturan']['saldo_awal'] ?? 0),
@@ -5721,8 +5724,9 @@ if ($p === 'dashboard' && $method === 'GET') {
     out([
         'saldo'        => $saldo['saldo'],
         'saldo_awal'   => $saldo['saldo_awal'],
-        /* rincian Saldo Kas (total semua saldo) — bank vs cash (kas + us + tab + tagihan lain) */
-        'rincian_kas'  => ['bank' => $bankRincian, 'cash' => $bkRincian['Cas'], 'total' => $bkRincian['total']],
+        /* rincian Saldo Kas (total semua saldo) — bank vs cash (kas fisik) + kas khusus santri */
+        'rincian_kas'  => ['bank' => $bankRincian, 'cash' => $bkRincian['Cas'],
+                           'kas_khusus' => $bkRincian['kas_khusus'], 'total' => $bkRincian['total']],
         'total_masuk'  => $saldo['total_masuk'],
         'total_keluar' => $saldo['total_keluar'],
         'bulan_ini'    => ['periode' => $bulanIni, 'masuk' => $masukBulan, 'keluar' => $keluarBulan, 'saldo_bulan' => $masukBulan - $keluarBulan],

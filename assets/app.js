@@ -458,11 +458,16 @@ async function gantiTahun(y) {
   }
 }
 
+/**
+ * Saldo pojok kiri bawah = SALDO AKHIR pada Laporan Saldo Keuangan (cetak)
+ * & kartu Saldo Akhir Saldo Akun Pemasukan — sumbernya sama: p=saldo-akun
+ * (saldo awal + seluruh mutasi), sehingga angkanya selalu sama dengan laporan.
+ */
 async function refreshSaldo() {
   if (peranUpj()) return;   /* sesi UPJ tak punya akses p=dashboard — jangan memicu 403 */
   try {
-    const d = await API.get('/api/dashboard');
-    $('#sidebarSaldo').textContent = fmt(d.saldo);
+    const r = await API.get('/api/saldo-akun');
+    $('#sidebarSaldo').textContent = fmt(Number(r.total_saldo_akhir) || 0);
   } catch (e) { /* ignore */ }
 }
 
@@ -473,27 +478,45 @@ async function pageDashboard() {
   const c = $('#content');
   c.innerHTML = `<div class="empty"><div class="empty-ico">⏳</div><p>Memuat data…</p></div>`;
   const d = await API.get('/api/dashboard');
-  const naik = d.bulan_ini.saldo_bulan >= 0;
+  /* Kartu Saldo Kas, Total Pemasukan & Total Pengeluaran (+ sub "Bulan ini" & gerak saldo)
+     memakai sumber yg sama dgn sidebar & Laporan Saldo Keuangan (cetak): p=saldo-akun —
+     total sepanjang masa + periode bulan acuan, jadi angkanya selalu sama dgn laporan */
+  const bln = (d.bulan_ini && d.bulan_ini.periode) || thisMonth();
+  /* hari terakhir bulan acuan — dihitung lokal (bukan tglSebelum: itu geser 1 hari di UTC+) */
+  const [ty, tm] = bln.split('-').map(Number);
+  const akhirBln = `${bln}-${String(new Date(ty, tm, 0).getDate()).padStart(2, '0')}`;
+  const [sa, saBln] = await Promise.all([
+    API.get('/api/saldo-akun').catch(() => null),
+    API.get('/api/saldo-akun?' + new URLSearchParams({ dari: bln + '-01', sampai: akhirBln })).catch(() => null),
+  ]);
+  const n = (v) => Number(v) || 0;
+  const saldoKas  = sa ? n(sa.total_saldo_akhir) : n(d.saldo);
+  const totMasuk  = sa ? n(sa.total_masuk) : n(d.total_masuk);
+  const totKeluar = sa ? n(sa.total_keluar) : n(d.total_keluar);
+  const blnMasuk  = saBln ? n(saBln.total_masuk) : n(d.bulan_ini.masuk);
+  const blnKeluar = saBln ? n(saBln.total_keluar) : n(d.bulan_ini.keluar);
+  const blnSaldo  = blnMasuk - blnKeluar;
+  const naik = blnSaldo >= 0;
   c.innerHTML = `
     <div class="grid grid-4">
       <div class="stat saldo">
         <div class="stat-ico">💰</div>
         <div class="stat-label">Saldo Kas</div>
-        <div class="stat-value">${fmt(d.saldo)}</div>
-        <div class="stat-sub">Saldo awal ${fmt(d.saldo_awal)}</div>
-        <div class="stat-sub">Bank ${fmt(d.rincian_kas ? d.rincian_kas.bank : 0)} • Cash ${fmt(d.rincian_kas ? d.rincian_kas.cash : 0)}</div>
+        <div class="stat-value">${fmt(saldoKas)}</div>
+        <div class="stat-sub">Saldo Akhir Laporan Saldo Keuangan</div>
+        <div class="stat-sub">Rincian kas — Bank ${fmt(d.rincian_kas ? d.rincian_kas.bank : 0)} • Cash ${fmt(d.rincian_kas ? d.rincian_kas.cash : 0)}${d.rincian_kas && Number(d.rincian_kas.kas_khusus) ? ` • Uang santri ${fmt(d.rincian_kas.kas_khusus)}` : ''}</div>
       </div>
       <div class="stat masuk">
         <div class="stat-ico">📈</div>
         <div class="stat-label">Total Pemasukan</div>
-        <div class="stat-value">${fmt(d.total_masuk)}</div>
-        <div class="stat-sub">Bulan ini ${fmt(d.bulan_ini.masuk)}</div>
+        <div class="stat-value">${fmt(totMasuk)}</div>
+        <div class="stat-sub">Bulan ini ${fmt(blnMasuk)}</div>
       </div>
       <div class="stat keluar">
         <div class="stat-ico">📉</div>
         <div class="stat-label">Total Pengeluaran</div>
-        <div class="stat-value">${fmt(d.total_keluar)}</div>
-        <div class="stat-sub">Bulan ini ${fmt(d.bulan_ini.keluar)}</div>
+        <div class="stat-value">${fmt(totKeluar)}</div>
+        <div class="stat-sub">Bulan ini ${fmt(blnKeluar)}</div>
       </div>
       <div class="stat iuran">
         <div class="stat-ico">🧾</div>
@@ -540,7 +563,7 @@ async function pageDashboard() {
       <div class="card card-pad">
         <div class="flex between"><strong>👨‍🎓 Santri</strong><span class="badge aktif">${d.santri.aktif} aktif</span></div>
         <div class="stat-value" style="margin-top:10px">${d.santri.total} <span style="font-size:13px;font-weight:500;color:var(--muted)">terdaftar</span></div>
-        <p class="muted" style="margin-top:6px;font-size:12.5px">Saldo kas bergerak <strong class="${naik ? 'pos' : 'neg'}">${naik ? '▲' : '▼'} ${fmt(Math.abs(d.bulan_ini.saldo_bulan))}</strong> bulan ini.</p>
+        <p class="muted" style="margin-top:6px;font-size:12.5px">Saldo kas bergerak <strong class="${naik ? 'pos' : 'neg'}">${naik ? '▲' : '▼'} ${fmt(Math.abs(blnSaldo))}</strong> bulan ini.</p>
         <a href="#/santri" class="btn btn-sm mt" style="margin-top:12px">Kelola Santri →</a>
       </div>
     </div>`;
@@ -2570,7 +2593,8 @@ async function pageSaldoAkun() {
         <div class="stat-label">Saldo CASH</div>
         <div class="stat-value ${bk.cash < 0 ? 'neg' : ''}" style="font-size:19px">${fmt(bk.cash)}</div>
         <div class="stat-sub">Saldo awal ${fmt(bk.saldo_awal_cash || 0)}</div>
-        <div class="stat-sub">kas + uang saku + tabungan + tagihan lain</div>
+        <div class="stat-sub">kas fisik — tanpa uang saku, tabungan &amp; tagihan lain</div>
+        ${Number(bk.kas_khusus) ? `<div class="stat-sub">Kas khusus santri ${fmt(bk.kas_khusus)}</div>` : ''}
       </div>`
   ].join('');
 
@@ -2722,7 +2746,7 @@ function modalSaldoAwalBank(bk) {
     : `<div class="field"><label>Saldo Awal Kas Tunai (Rp)</label><input type="number" id="ab-cas" step="1000" value="${Number(bk.saldo_awal_kas_tunai) || 0}"></div>
        <div class="field"><label>Total Saldo Awal Bank</label><input id="ab-total" readonly value="0"></div>
        ${['BRI', 'BSI', 'BPD'].map(k => `<div class="field"><label>Saldo Awal ${k} (Rp)</label><input type="number" id="ab-${k.toLowerCase()}" step="1000" value="${Number(awal[k]) || 0}"></div>`).join('')}
-       <p class="hint muted">Kas tunai + saldo awal akun + saldo awal kas khusus = <strong>Saldo awal Saldo CASH</strong>; saldo awal bank menambah <strong>Saldo Kas total</strong> (transaksi & tarik tunai menghitung di atasnya).</p>`;
+       <p class="hint muted">Kas tunai + saldo awal akun pemasukan = <strong>Saldo awal Saldo CASH</strong> (saldo awal uang saku, tabungan &amp; tagihan lain tidak ikut — bukan kas fisik); saldo awal bank menambah <strong>Saldo Kas total</strong> (transaksi & tarik tunai menghitung di atasnya).</p>`;
   openModal('⚙ Saldo Awal Bank', isi, carry
     ? `<button class="btn" onclick="closeModal()">Tutup</button>`
     : `<button class="btn" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="ab-simpan">✔ Simpan</button>`);
@@ -7559,10 +7583,13 @@ async function lapSaldo(dari, sampai, set) {
   });
   const z = (v) => (Number(v) ? lp0(v) : '0');
   const t = { sa: 0, d: 0, k: 0, tot: 0, bri: 0, bsi: 0, bpd: 0, cash: 0 };
+  /* saldo uang saku / tabungan / tagihan lain = uang santri, BUKAN kas fisik →
+     tidak dihitung pada kolom Cash (saldonya tetap tampil pada kolom Total barisnya) */
+  const KK_NAMA = ['Uang Saku', 'Tabungan', 'Tagihan Lain-lain'];
   const baris = (sa.list || []).map((r, i) => {
     const c = chan[r.nama] || { BRI: 0, BSI: 0, BPD: 0 };
     const tot = Number(r.saldo_akhir) || 0;
-    const cash = tot - (c.BRI + c.BSI + c.BPD);
+    const cash = KK_NAMA.indexOf(String(r.nama)) >= 0 ? 0 : tot - (c.BRI + c.BSI + c.BPD);
     t.sa += Number(r.saldo_awal) || 0; t.d += Number(r.masuk) || 0; t.k += Number(r.keluar) || 0;
     t.tot += tot; t.bri += c.BRI; t.bsi += c.BSI; t.bpd += c.BPD; t.cash += cash;
     return `<tr><td class="c">${i + 1}</td><td>${esc(r.nama)}</td>
@@ -7580,7 +7607,7 @@ async function lapSaldo(dari, sampai, set) {
       <td class="n">${z(t.sa)}</td><td class="n">${z(t.d)}</td><td class="n">${z(t.k)}</td><td class="n"><strong>${z(t.tot)}</strong></td>
       <td class="n">${z(t.bri)}</td><td class="n">${z(t.bsi)}</td><td class="n">${z(t.bpd)}</td><td class="n">${z(t.cash)}</td><td class="n">${z(t.tot)}</td></tr></tfoot></table>`;
   bukaCetakLaporan({ set, judul: 'LAPORAN SALDO KEUANGAN', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
-    catatan: 'Kolom BRI/BSI/BPD/Cash = rincian saldo tiap kanal (Cash = Total − tiga bank) — dihitung dari seluruh transaksi s/d tanggal akhir periode.' });
+    catatan: 'Kolom BRI/BSI/BPD/Cash = rincian saldo tiap kanal (Cash = Total − tiga bank — tanpa saldo uang saku, tabungan & tagihan lain; uang santri bukan kas fisik, saldonya tercantum pada kolom Total barisnya masing-masing) — dihitung dari seluruh transaksi s/d tanggal akhir periode.' });
 }
 
 /* ---------- 3. LAPORAN SALDO HUTANG — per kreditur ---------- */
