@@ -915,10 +915,14 @@ function hitung_saldo(array $db): array {
  *                      + saldo awal bank + seluruh mutasi transaksi.
  *                      Saldo awal akun pemasukan BUKAN kas fisik — hanya tercatat di
  *                      Kelola Akun & Laporan Saldo Keuangan — jadi tidak ikut di sini.
- * Cash (Saldo CASH)  = total − total saldo seluruh bank − saldo riil kas khusus
- *                      (uang saku + tabungan + tagihan lain) → KAS FISIK saja,
- *                      uang santri tidak menambah Saldo CASH, jadi
- *                      3 kartu bank + Saldo CASH + saldo kas khusus = Saldo Kas.
+ * Cash (Saldo CASH)  = total − total saldo seluruh bank − SALDO AWAL kas khusus.
+ *                      Saldo awal kas khusus (kolom Data Santri / carry-over) bukan
+ *                      kas fisik → tidak ikut Saldo CASH. MUTASI kas khusus justru
+ *                      ikut: semua kas khusus (setoran & pengeluaran) dicatat lewat
+ *                      Cas, jadi masuk menambah & keluar mengurangi Saldo CASH.
+ *                      Akibatnya Saldo CASH = saldo awal kas tunai + seluruh mutasi
+ *                      kanal Cas + seluruh tarik tunai, dan saldo riil 3 akun kas
+ *                      khusus tetap dikirim terpisah sebagai `kas_khusus`.
  * Tarik tunai tidak ditransaksikan ke kas — hanya memindahkan bank → cash,
  * jadi total kas tidak berubah.
  */
@@ -947,20 +951,25 @@ function saldo_bank_cash(array $db): array {
     if (!isset($db['saldo_awal_tahun']) || !is_array($db['saldo_awal_tahun'])) {
         $total -= saldo_awal_akun_pemasukan($db);
     }
-    $bank  = $kanal['BRI'] + $kanal['BSI'] + $kanal['BPD'];
-    $kk    = saldo_kas_khusus_total($db);   // uang santri — bukan kas fisik
+    $bank   = $kanal['BRI'] + $kanal['BSI'] + $kanal['BPD'];
+    /* saldo awal kas khusus saja — mutasi kas khusus lewat Cas harus tetap terbaca
+       sebagai kas fisik (setoran menambah, pengeluaran mengurangi Saldo CASH) */
+    $kkAwal = saldo_awal_kas_khusus_total($db);
+    $kk     = saldo_kas_khusus_total($db);
     return [
         'BRI'   => $kanal['BRI'],
         'BSI'   => $kanal['BSI'],
         'BPD'   => $kanal['BPD'],
-        'Cas'   => $total - $bank - $kk,
+        'Cas'   => $total - $bank - $kkAwal,
         'kas_khusus' => $kk,
+        'kas_khusus_awal' => $kkAwal,
         'total' => $total,
     ];
 }
 
-/** Total saldo riil 3 akun kas khusus (uang saku + tabungan + tagihan lain) — anggota
- *  terpisah dari Saldo CASH: saldo awal kolom Data Santri + seluruh mutasi jurnal. */
+/** Total saldo riil 3 akun kas khusus (uang saku + tabungan + tagihan lain) — hanya
+ *  angka tampilan: saldo awal kolom Data Santri + seluruh mutasi jurnal. Sebagian
+ *  mutasinya sudah ikut terbaca di Saldo CASH (lewat Cas) & sebagian di bank. */
 function saldo_kas_khusus_total(array $db): float {
     $t = 0.0;
     foreach (kas_khusus_akun_list() as $akun) {
@@ -976,7 +985,8 @@ function saldo_kas_khusus_total(array $db): float {
     return $t;
 }
 
-/** Total saldo awal 3 akun kas khusus — tidak lagi menambah saldo awal Saldo CASH. */
+/** Total saldo awal 3 akun kas khusus — bukan kas fisik, jadi dikurangi dari total
+ *  saat membentuk Saldo CASH (mutasi kas khusus tetap ikut karena lewat Cas). */
 function saldo_awal_kas_khusus_total(array $db): float {
     $t = 0.0;
     foreach (kas_khusus_akun_list() as $akun) { $t += saldo_awal_kas_khusus($db, $akun); }

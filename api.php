@@ -4697,8 +4697,12 @@ if ($p === 'saldo-bank') {
             'banks'   => $banks,
             'cash'    => $s['Cas'],
             'total'   => $s['total'],
-            /* saldo riil 3 akun kas khusus — terpisah dari cash (uang santri bukan kas fisik) */
+            /* saldo riil 3 akun kas khusus — hanya tampilan (uang santri); mutasinya
+               sudah ikut Saldo CASH (lewat Cas) atau saldo bank */
             'kas_khusus' => $s['kas_khusus'],
+            /* saldo awal kas khusus (kolom Data Santri) — dikurangi saat membentuk
+               `cash`, dipakai tabel Rekonsiliasi di halaman Saldo Akun Pemasukan */
+            'kas_khusus_awal' => $s['kas_khusus_awal'],
             'riwayat' => array_reverse($db['tarik_tunai'] ?? []),
             'saldo_awal_bank' => $aw,
             /* saldo awal efektif kas — hanya untuk tampilan tahun carry-over */
@@ -5731,10 +5735,15 @@ if ($p === 'dashboard' && $method === 'GET') {
     out([
         'saldo'        => $saldo['saldo'],
         'saldo_awal'   => $saldo['saldo_awal'],
-        /* rincian kas fisik: bank + cash + kas khusus santri = `total`
-           (saldo awal akun pemasukan tidak ikut → `total` ≠ `saldo`) */
+        /* rincian kas fisik: bank + cash memuat seluruh kas (saldo awal kas tunai +
+           saldo awal bank + seluruh mutasi); kas khusus santri adalah angka tampilan
+           (saldo riil uang saku/tabungan/tagihan lain) — bukan potongan terpisah,
+           jadi bank + cash ≠ total bila saldo awal kas khusus ≠ 0.
+           `total` = saldo − saldo awal akun pemasukan (bukan kas fisik) */
         'rincian_kas'  => ['bank' => $bankRincian, 'cash' => $bkRincian['Cas'],
-                           'kas_khusus' => $bkRincian['kas_khusus'], 'total' => $bkRincian['total']],
+                           'kas_khusus' => $bkRincian['kas_khusus'],
+                           'kas_khusus_awal' => $bkRincian['kas_khusus_awal'],
+                           'total' => $bkRincian['total']],
         'total_masuk'  => $saldo['total_masuk'],
         'total_keluar' => $saldo['total_keluar'],
         'bulan_ini'    => ['periode' => $bulanIni, 'masuk' => $masukBulan, 'keluar' => $keluarBulan, 'saldo_bulan' => $masukBulan - $keluarBulan],

@@ -830,7 +830,7 @@ function jurnalToggleKreditur() {
   if (hint && arah === 'keluar' && !JEDIT) {
     hint.innerHTML = aktif
       ? `Mode <strong>Kreditur</strong> — nama yang diisi tercatat pada <a href="#/kreditur">laporan Kreditur</a> (akun keluar <strong>${esc(mode)}</strong>) & pada kolom Dibayarkan kwitansi BKK.`
-      : 'Kas keluar dicatat ke rekening sesuai <strong>sumber dana</strong> yang dipilih — kas & laporan ikut menyesuaikan.';
+      : 'Semua kas keluar dicatat sebagai <strong>Cas</strong> (tunai) — <strong>sumber dana</strong> hanya menentukan akun pemasukan yang berkurang; kas & laporan ikut menyesuaikan.';
   }
   JAKUN_PREV = aEl.value || '';   // acuan utk membatalkan perubahan akun (keranjang masih berisi item)
 }
@@ -1233,9 +1233,6 @@ async function pageJurnal() {
           </div>
           <div class="field grow"><label>Akun Pengeluaran</label><select id="j-akun"><option value="">— Pilih akun pengeluaran —</option></select></div>
           <div class="field grow"><label>Kas Keluar dari Akun Pemasukan</label><select id="j-sumber"><option value="">— Pilih sumber dana —</option></select></div>
-          <div class="field"><label>Jenis Transaksi</label><select id="j-jenis">
-            <option>Cas</option><option>BRI</option><option>BSI</option><option>BPD</option>
-          </select></div>
           <div class="field"><label>Nominal (Rp)</label><input type="number" id="j-nom" min="1" step="1000" placeholder="0"></div>
           <div class="field grow"><label>Dibayarkan kepada</label><input id="j-dibayar" placeholder="diketik manual — tampil di kwitansi BKK"></div>
           <div class="field grow"><label>Keterangan</label><input id="j-ket" placeholder="mis. Listrik aula November"></div>
@@ -1269,7 +1266,7 @@ async function pageJurnal() {
             </div>
           </div>
         </div>
-        <p class="hint muted" id="j-hint" style="margin-top:10px">Kas keluar dicatat ke rekening sesuai <strong>sumber dana</strong> yang dipilih — kas & laporan ikut menyesuaikan.</p>`}
+        <p class="hint muted" id="j-hint" style="margin-top:10px">Semua kas keluar dicatat sebagai <strong>Cas</strong> (tunai) — <strong>sumber dana</strong> hanya menentukan akun pemasukan yang berkurang; kas &amp; laporan ikut menyesuaikan.</p>`}
       </div>
     </div>
 
@@ -1851,7 +1848,8 @@ async function pageJurnal() {
         no_bkk: $('#j-bkk').value.trim(),
         akun: $('#j-akun').value,
         sumber_dana: $('#j-sumber').value,
-        jenis_transaksi: $('#j-jenis').value,
+        /* kas keluar selalu lewat kas — Jenis Transaksi disembunyikan dari form */
+        jenis_transaksi: 'Cas',
         nominal: Number($('#j-nom').value),
         dibayarkan: ($('#j-dibayar') ? $('#j-dibayar').value : '').trim(),
         keterangan: $('#j-ket').value.trim()
@@ -1985,7 +1983,9 @@ function jurnalIsiForm(j) {
     $('#j-bkk').value = j.no_bkk || '';
     jurnalAkunSelect('keluar', j.akun || '');
     jurnalSumberSelect(j.sumber_dana || '');
-    $('#j-jenis').value = j.jenis_transaksi;
+    /* field Jenis Transaksi disembunyikan — kas keluar selalu Cas (tunai) */
+    const jJenisK = $('#j-jenis');
+    if (jJenisK) jJenisK.value = j.jenis_transaksi || 'Cas';
   $('#j-nom').value = j.nominal;
   JNOM_AUTO = false;
     $('#j-ket').value = j.keterangan || '';
@@ -2638,17 +2638,17 @@ async function pageSaldoAkun() {
   const awalCash = Number(bk.carry) ? (bk.saldo_awal_cash || 0) : (bk.saldo_awal_kas_tunai || 0);
 
   /* ---------- Rekonsiliasi singkat: kartu Bank + CASH vs kartu Saldo Akhir ----------
-     baris 2 = selisih dasar hitung (kas khusus santri + saldo awal akun pemasukan
+     baris 2 = selisih dasar hitung (saldo awal kas khusus + saldo awal akun pemasukan
      − saldo awal kas tunai − saldo awal bank) → baris 1 + 2 harus = baris 3,
      sehingga SELISIH = 0 (hijau). Bila ≠ 0 (merah) Jurnal & Buku Kas belum sinkron. */
   const rekBankTot  = banks.reduce((a, b) => a + (Number(b.saldo) || 0), 0);
   const rekCash     = Number(bk.cash) || 0;
-  const rekKk       = Number(bk.kas_khusus) || 0;
+  const rekAwKk     = Number(bk.kas_khusus_awal) || 0;
   const rekAwAkun   = Number(bk.saldo_awal_akun_pemasukan) || 0;
   const rekAwKas    = Number(bk.saldo_awal_kas_tunai) || 0;
   const rekAwBank   = banks.reduce((a, b) => a + (Number(b.awal) || 0), 0);
   const rekBankCash = rekBankTot + rekCash;                       /* baris 1 */
-  const rekJelas    = rekKk + rekAwAkun - rekAwKas - rekAwBank;   /* baris 2 */
+  const rekJelas    = rekAwKk + rekAwAkun - rekAwKas - rekAwBank; /* baris 2 */
   const rekSalAkhir = rekBankCash + rekJelas;                     /* baris 1 + 2 */
   const rekSelisih  = Math.round(rekSalAkhir - (Number(data.total_saldo_akhir) || 0));
   const rekOk = rekSelisih === 0;
@@ -2668,7 +2668,7 @@ async function pageSaldoAkun() {
     </tr></tfoot>
   </table></div>`;
 
-  const rekCatatan = `Kenapa baris 1 belum sama dengan baris 3: kartu <strong>Bank + CASH</strong> tidak memuat <strong>kas khusus santri</strong> (uang saku, tabungan & tagihan lain — uang santri, bukan kas fisik) tetapi memuat <strong>saldo awal kas tunai</strong> & <strong>saldo awal bank</strong>, sedangkan kartu <strong>Saldo Akhir</strong> (Laporan Saldo Keuangan) memuat <strong>saldo awal akun pemasukan</strong>. Baris 2 adalah selisih keempat komponen itu: kas khusus santri ${fmt(rekKk)} + saldo awal akun pemasukan ${fmt(rekAwAkun)} − saldo awal kas tunai ${fmt(rekAwKas)} − saldo awal bank ${fmt(rekAwBank)} = <strong>${fmt(rekJelas)}</strong>. Baris 1 + 2 = baris 3, jadi <strong>selisihnya 0</strong> — kedua kartu sudah seimbang.`;
+  const rekCatatan = `Kenapa baris 1 belum sama dengan baris 3: kartu <strong>Bank + CASH</strong> memuat <strong>saldo awal kas tunai</strong> & <strong>saldo awal bank</strong> beserta seluruh mutasi kas — termasuk setoran & pengeluaran <strong>kas khusus</strong> yang seluruhnya dicatat lewat <strong>Cas</strong>, sehingga ikut menambah/mengurangi Saldo CASH — tetapi <strong>tidak</strong> memuat <strong>saldo awal kas khusus</strong> (uang saku, tabungan & tagihan lain — angka pembuka di kolom Data Santri, bukan kas fisik). Kartu <strong>Saldo Akhir</strong> (Laporan Saldo Keuangan) justru memuat <strong>saldo awal akun pemasukan</strong> & <strong>saldo awal kas khusus</strong>. Baris 2 adalah selisih keempat komponen itu: saldo awal kas khusus ${fmt(rekAwKk)} + saldo awal akun pemasukan ${fmt(rekAwAkun)} − saldo awal kas tunai ${fmt(rekAwKas)} − saldo awal bank ${fmt(rekAwBank)} = <strong>${fmt(rekJelas)}</strong>. Baris 1 + 2 = baris 3, jadi <strong>selisihnya 0</strong> — kedua kartu sudah seimbang.`;
 
   const kartuBank = [
     ...banks.map(b => `
@@ -2685,8 +2685,8 @@ async function pageSaldoAkun() {
         <div class="stat-label">Saldo CASH</div>
         <div class="stat-value ${bk.cash < 0 ? 'neg' : ''}" style="font-size:19px">${fmt(bk.cash)}</div>
         <div class="stat-sub">Saldo awal${Number(bk.carry) ? '' : ' kas tunai'} ${fmt(awalCash)}</div>
-        <div class="stat-sub">kas fisik — tanpa uang saku, tabungan &amp; tagihan lain</div>
-        ${Number(bk.kas_khusus) ? `<div class="stat-sub">Kas khusus santri ${fmt(bk.kas_khusus)}</div>` : ''}
+        <div class="stat-sub">saldo awal kas tunai + mutasi kas — semua kas khusus lewat Cas</div>
+        ${Number(bk.kas_khusus) ? `<div class="stat-sub">Kas khusus santri ${fmt(bk.kas_khusus)} (uang santri)</div>` : ''}
       </div>`
   ].join('');
 
@@ -2794,15 +2794,15 @@ async function pageSaldoAkun() {
       ['SALDO BANK & CASH', 'Saldo', 'Saldo Awal'],
       ...banks.map(b => [b.nama, b.saldo, b.awal || 0]),
       ['CASH', bk.cash, ''],
-      ['Kas khusus (uang santri)', bk.kas_khusus || 0, ''],
-      ['Total', bk.total, awalBank],
+      ['Total (Bank + Cash)', rekBankCash, awalBank],
+      ['Kas khusus santri (uang santri — ada di dalam Bank/Cash)', bk.kas_khusus || 0, ''],
       [],
       ['REKONSILIASI — BANK + CASH vs SALDO AKHIR', 'Nilai'],
       [1, 'Jumlah Saldo Bank + Saldo CASH', rekBankCash],
       [2, 'Penjelas selisih', rekJelas],
       [3, 'Saldo Akhir (kartu & Laporan Saldo)', data.total_saldo_akhir],
       ['Selisih (harus 0)', rekSelisih],
-      ['rincian baris 2: kas khusus santri', rekKk],
+      ['rincian baris 2: saldo awal kas khusus', rekAwKk],
       ['rincian baris 2: saldo awal akun pemasukan', rekAwAkun],
       ['rincian baris 2: - saldo awal kas tunai', -rekAwKas],
       ['rincian baris 2: - saldo awal bank', -rekAwBank],
