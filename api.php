@@ -4945,7 +4945,7 @@ if ($p === 'surat-tagihan') {
         if ($pesan === '') {
             /* inti surat ringkas — sama dgn pesanSuratTagihan() di assets/app.js */
             $nama1 = str_replace(["\r", "\n"], ' ', $nama);
-            $pesan = "Assalamualaikum." . ($nama1 !== '' ? ' ' . $nama1 : '') . "\n\n"
+            $pesan = "Assalamualaikum.\n\n"
                    . "Yth. Bapak/Ibu/Wali Ananda" . ($nama1 !== '' ? ' ' . $nama1 : '') . "\n\n"
                    . "Berikut kami sampaikan tagihan administrasi yang harus dibayarkan (pembayaran paling lambat tanggal 5 setiap bulannya):\n\n"
                    . "Terlampir Surat Tagihan No. " . $no . ($total > 0 ? ' sebesar ' . rupiah($total) : '') . ".\n\n"

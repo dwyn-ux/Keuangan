@@ -6225,7 +6225,7 @@ function pesanSuratTagihan(o) {
   const total = Number(o.total) || 0;
   const set   = o.set || {};
   return [
-    'Assalamualaikum.' + (nama ? ' ' + nama : ''),
+    'Assalamualaikum.',
     '',
     'Yth. Bapak/Ibu/Wali Ananda' + (nama ? ' ' + nama : ''),
     '',
