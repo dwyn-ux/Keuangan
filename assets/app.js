@@ -345,7 +345,7 @@ const TITLES = {
   santri: ['Data Santri', 'Kolom tagihan SPP, Infaq, Laundry & lainnya'],
   rekap: ['Rekap Pembayaran', 'Per santri — hijau = sudah dibayar, merah = tagihan belum bayar (muncul di Jurnal Kas)'],
   laporan: ['Laporan Keuangan', 'Rekap & cetak laporan periode'],
-  'laporan-cetak': ['Cetak Laporan', 'Sebelas jenis laporan keuangan siap cetak — F4 landscape, berkop & tanda tangan'],
+  'laporan-cetak': ['Cetak Laporan', 'Sebelas jenis laporan keuangan siap cetak — F4, mayoritas landscape (slip & kwitansi 3/halaman potrait), berkop & tanda tangan'],
   'saldo-akun': ['Saldo Akun Pemasukan', 'Saldo bank (BRI/BSI/BPD) & cash, saldo awal kas tunai per bank, tarik tunai, serta saldo awal/masuk/keluar/akhir tiap akun pemasukan'],
   'surat-tagihan': ['Surat Tagihan Santri', 'Surat informasi administrasi keuangan — tagihan belum lunas siap cetak'],
   pengaturan: ['Pengaturan', 'Profil pesantren, backup & data'],
@@ -7906,7 +7906,10 @@ async function lapKeuangan(dari, sampai, set) {
   const perKel = {};
   (jk || []).forEach(x => { const a = String(x.akun || ''); perKel[a] = (perKel[a] || 0) + (Number(x.nominal) || 0); });
   let runB = 0;
-  const barisB = (ak.pengeluaran || []).map((nm, i) => {
+  /* hanya akun pengeluaran dengan mutasi periode — akun nol membanjiri tabel dengan
+     baris Saldo berjalan berulang yang tidak bermakna (beda dengan bagian A yang
+     otomatis menyaring akun tanpa mutasi) */
+  const barisB = (ak.pengeluaran || []).filter(nm => (perKel[nm] || 0) !== 0).map((nm, i) => {
     const v = perKel[nm] || 0;
     runB += v;
     return `<tr><td class="c">${i + 1}</td><td>${esc(nm)}</td><td class="n">${lpZ(v)}</td><td class="n">–</td><td class="n">${lpZ(runB)}</td></tr>`;
@@ -7914,17 +7917,20 @@ async function lapKeuangan(dari, sampai, set) {
   const tA = { masuk: 0, keluar: 0, akhir: 0 };
   (sa.list || []).forEach(r => { tA.masuk += Number(r.masuk) || 0; tA.keluar += Number(r.keluar) || 0; tA.akhir += Number(r.saldo_akhir) || 0; });
   const kolom = `<thead><tr><th class="c" style="width:34px">No</th><th>Keterangan</th><th class="n" style="width:120px">Debet</th><th class="n" style="width:120px">Kredit</th><th class="n" style="width:130px">Saldo</th></tr></thead>`;
+  /* bagian B bukan saldo per akun (akun pengeluaran tidak punya saldo awal) —
+     kolom terakhir = akumulasi pengeluaran berjalan, jadi judulnya Akumulasi */
+  const kolomB = `<thead><tr><th class="c" style="width:34px">No</th><th>Keterangan</th><th class="n" style="width:120px">Debet</th><th class="n" style="width:120px">Kredit</th><th class="n" style="width:130px">Akumulasi</th></tr></thead>`;
   const body = `
     <h3 class="bab">A. Pemasukan</h3>
     <table>${kolom}
       <tbody>${barisA || `<tr><td colspan="5" class="kosong">Tidak ada data pemasukan pada periode ini.</td></tr>`}</tbody>
       <tfoot><tr class="tot"><td></td><td>Total Pemasukan</td><td class="n">${lp2(tA.masuk)}</td><td class="n">${lp2(tA.keluar)}</td><td class="n">${lp2(tA.akhir)}</td></tr></tfoot></table>
     <h3 class="bab">B. Pengeluaran</h3>
-    <table>${kolom}
+    <table>${kolomB}
       <tbody>${barisB || `<tr><td colspan="5" class="kosong">Tidak ada data pengeluaran pada periode ini.</td></tr>`}</tbody>
       <tfoot><tr class="tot"><td></td><td>Total Pengeluaran</td><td class="n">${lp2(runB)}</td><td class="n">–</td><td class="n">${lp2(runB)}</td></tr></tfoot></table>`;
   bukaCetakLaporan({ set, judul: 'LAPORAN KEUANGAN', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
-    catatan: 'Saldo pada bagian A = saldo akhir tiap akun pemasukan (termasuk saldo awal periode) · bagian B menampilkan pengeluaran per akun pengeluaran.' });
+    catatan: 'Saldo pada bagian A = saldo akhir tiap akun pemasukan (termasuk saldo awal periode) · bagian B menampilkan akun pengeluaran dengan mutasi pada periode — Debet = pengeluaran periode, Akumulasi = jumlah berjalan pengeluaran tersebut.' });
 }
 
 /* ---------- 2. LAPORAN SALDO KEUANGAN — saldo awal/akhir + rincian per kanal ---------- */
@@ -8012,7 +8018,7 @@ async function lapHutang(dari, sampai, set) {
   });
   const body = `
     <table><thead><tr>
-      <th class="c" style="width:40px">Kode</th><th>Jenis Hutang</th><th class="n">Besaran Angsuran</th>
+      <th class="c" style="width:40px">No</th><th>Jenis Hutang</th><th class="n">Besaran Angsuran</th>
       <th class="n">Saldo Awal</th><th class="n">Debet (Rp)</th><th class="n">Kredit (Rp)</th><th class="n">Saldo Akhir (Rp)</th>
     </tr></thead>
     <tbody>${baris.join('') || `<tr><td colspan="7" class="kosong">Tidak ada data hutang pada periode ini.</td></tr>`}</tbody>
@@ -8181,17 +8187,22 @@ async function lapJurnalKas(dari, sampai, set, arah) {
   const jr = await API.get('/api/jurnal?' + new URLSearchParams({ sampai }));
   const sebelum = (jr || []).filter(x => String(x.tanggal) < dari);
   const saldoAwal = sebelum.reduce((a, x) => a + (x.arah === 'keluar' ? -1 : 1) * (Number(x.nominal) || 0), 0);
-  const periode = (jr || []).filter(x => String(x.tanggal) >= dari && (x.arah === 'keluar') === (arah === 'keluar')).reverse();
+  /* saldo berjalan dihitung atas SELURUH transaksi periode (masuk & keluar) supaya kolom
+     Saldo = saldo kas pesantren sebenarnya & saldo akhir = saldo akhir Jurnal Umum —
+     baris yang ditampilkan tetap hanya transaksi arah laporan ini */
+  const periode = (jr || []).filter(x => String(x.tanggal) >= dari).reverse();
   let run = saldoAwal, total = 0;
-  const baris = periode.map(x => {
+  const baris = [];
+  periode.forEach(x => {
     const n = Number(x.nominal) || 0;
-    run += (arah === 'keluar' ? -n : n);
+    run += (x.arah === 'keluar' ? -n : n);
+    if ((x.arah === 'keluar') !== (arah === 'keluar')) return;
     total += n;
     const no = arah === 'keluar' ? (x.no_bkk || '') : (x.no_bkm || '');
     const ket = x.label_tagihan || x.keterangan || [x.nama, x.akun].filter(Boolean).join(' — ') || '–';
-    return `<tr><td class="c nowrap">${tglLabel(x.tanggal)}</td><td class="c">${esc(no || '–')}</td><td>${esc(ket)}</td>
-      <td class="c">${esc(x.jenis_transaksi || '-')}</td><td class="n">${lp2(n)}</td><td class="n">${lp2(run)}</td></tr>`;
-  }).join('');
+    baris.push(`<tr><td class="c nowrap">${tglLabel(x.tanggal)}</td><td class="c">${esc(no || '–')}</td><td>${esc(ket)}</td>
+      <td class="c">${esc(x.jenis_transaksi || '-')}</td><td class="n">${lp2(n)}</td><td class="n">${lp2(run)}</td></tr>`);
+  });
   const judul = arah === 'keluar' ? 'JURNAL KAS KELUAR' : 'JURNAL KAS MASUK';
   const body = `
     <table><thead><tr>
@@ -8199,10 +8210,10 @@ async function lapJurnalKas(dari, sampai, set, arah) {
       <th class="n">${arah === 'keluar' ? 'Kredit (Rp)' : 'Debet (Rp)'}</th><th class="n">Saldo (Rp)</th>
     </tr></thead>
     <tbody><tr class="buka"><td colspan="5">Saldo Awal Periode</td><td class="n">${lp2(saldoAwal)}</td></tr>
-    ${baris || `<tr><td colspan="6" class="kosong">Tidak ada transaksi kas ${arah} pada periode ini.</td></tr>`}</tbody>
+    ${baris.length ? baris.join('') : `<tr><td colspan="6" class="kosong">Tidak ada transaksi kas ${arah} pada periode ini.</td></tr>`}</tbody>
     <tfoot><tr class="tot"><td colspan="4">Total Kas ${arah === 'keluar' ? 'Keluar' : 'Masuk'} Periode</td><td class="n">${lp2(total)}</td><td class="n">${lp2(run)}</td></tr></tfoot></table>`;
   bukaCetakLaporan({ set, judul, periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
-    catatan: 'Saldo mengikuti saldo berjalan kas pesantren (masuk − keluar) s/d setiap transaksi.' });
+    catatan: 'Kolom Saldo = saldo kas pesantren sebenarnya pada tanggal transaksi (seluruh masuk − keluar) sehingga Total = saldo akhir Jurnal Umum · baris hanya memuat transaksi arah ini, jadi saldo baris terakhir dapat berbeda dari Total.' });
 }
 
 /* ---------- KWITANSI KAS — kumpulan dokumen kwitansi per halaman (arah: masuk = BKM, keluar = BKK) ---------- */
@@ -8357,7 +8368,7 @@ async function pageLaporanCetak() {
     <div class="print-head">
       <h2>${esc(set.nama_pesantren)}</h2>
       <p>${esc(set.alamat)}</p>
-      <p><strong>CETAK LAPORAN KEUANGAN</strong> — 11 jenis laporan resmi berkop &amp; tanda tangan Mudir/Bendahara · kertas F4 landscape margin 0,5 cm, warna tetap tercetak</p>
+      <p><strong>CETAK LAPORAN KEUANGAN</strong> — 11 jenis laporan resmi berkop &amp; tanda tangan Mudir/Bendahara · kertas F4 margin 0,5 cm (laporan utama landscape, slip gaji &amp; kwitansi 3/halaman potrait), warna tetap tercetak</p>
     </div>
 
     <div class="filters card card-pad no-print">
