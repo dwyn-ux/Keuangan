@@ -1345,7 +1345,7 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
 .surat-kop-txt p { font-size: 12.5px; margin: 1px 0; }
 .surat-lembaga { font-weight: 600; text-transform: uppercase; font-size: 12px !important; letter-spacing: .3px; }
 .surat-meta { border-collapse: collapse; margin-bottom: 18px; font-size: 13.5px; }
-.surat-meta td { padding: 1px 0; vertical-align: top; }
+.surat-meta td { padding: 1px 0; vertical-align: top; white-space: normal; }
 .surat-meta .k { width: 48px; }
 .surat-meta .c { width: 10px; }
 .surat-meta .v { min-width: 240px; }
@@ -1376,7 +1376,11 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
   border: 1px solid #d8c9a0;
   padding: 7px 10px;
   vertical-align: middle;
+  /* aturan global th,td white-space:nowrap membuat kolom Keterangan & baris subtotal
+     tidak bisa membungkus → tabel slip gaji melebihi lebar modal (meluber ke kanan) */
+  white-space: normal;
 }
+.surat-tbl .num { white-space: nowrap; }
 .surat-tbl thead th {
   background: var(--gold);
   color: #1a1200;
