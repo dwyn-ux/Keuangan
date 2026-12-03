@@ -1356,7 +1356,7 @@ async function pageJurnal() {
               <td>${badgeJenis(j.jenis_transaksi)}</td>
               <td class="num neg">${fmt(j.nominal)}</td>
               <td class="actions">
-                <button class="btn btn-sm btn-gold" data-jkw="${j.id}" title="Pratinjau & cetak kwitansi BKK">🧾 Kwitansi</button>
+                ${jurnalKasKhusus(j) ? '' : `<button class="btn btn-sm btn-gold" data-jkw="${j.id}" title="Pratinjau & cetak kwitansi BKK">🧾 Kwitansi</button>`}
                 <button class="btn btn-sm" data-jedit="${j.id}">Edit</button>
                 <button class="btn btn-sm btn-danger" data-jdel="${j.id}">Hapus</button>
               </td>
@@ -2101,6 +2101,24 @@ const MUTASI_CFG = {
     ico: '📄', label: 'Tagihan Lain-lain'
   }
 };
+
+/** Pengeluaran bersumber kas khusus (Uang Saku / Tabungan / Tagihan Lain-lain) — tidak
+    memakai dokumen kwitansi kas keluar (BKK). Deteksi: nama sumber dana cocok dengan akun
+    kas khusus (asli maupun setelah rename lewat peta JAKUN) ATAU seri nomor BKK terpisah
+    US / TAB / TL yang diberi server per sumber dana. Nomor BKK pada jurnal tetap ada —
+    yang dikecualikan hanya dokumen kwitansinya. */
+function jurnalKasKhusus(j) {
+  if (!j) return false;
+  if (j.arah && j.arah !== 'keluar') return false;
+  const s = String(j.sumber_dana || '').trim().toLowerCase();
+  if (s) {
+    const peta = (typeof JAKUN !== 'undefined' && JAKUN.peta) || {};
+    if (Object.values(MUTASI_CFG).some(c => s === String(c.akun).toLowerCase()
+      || s === String(peta[c.akun] || c.akun).toLowerCase())) return true;
+  }
+  const seri = String(j.no_bkk || '').split('/')[1] || '';
+  return !!seri && !/^\d+$/.test(seri);
+}
 
 /* =========================================================
    ENTRY KAS KELUAR KHUSUS (format Jurnal Kas admin) — halaman UPJ:
@@ -8269,10 +8287,12 @@ async function lapKwitansi(dari, sampai, set, arah, mode) {
     masuk = ((kw && kw.list) || []).slice()
       .sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)) || String(a.no_bkm).localeCompare(String(b.no_bkm)));
   } else {
-    /* dokumen BKK: grup jurnal kas keluar per nomor BKK (1 kwitansi = 1 nomor) */
+    /* dokumen BKK: grup jurnal kas keluar per nomor BKK (1 kwitansi = 1 nomor) —
+       pengeluaran kas khusus (sumber Uang Saku / Tabungan / Tagihan Lain) dikecualikan:
+       tidak memakai kwitansi kas keluar */
     const jr = await API.get('/api/jurnal?' + new URLSearchParams({ dari, sampai, arah: 'keluar' }));
     const grp = {};
-    (jr || []).forEach(x => {
+    (jr || []).filter(x => !jurnalKasKhusus(x)).forEach(x => {
       const no = String(x.no_bkk || '(tanpa nomor)');
       if (!grp[no]) grp[no] = { no_bkk: no, tanggal: String(x.tanggal), nominal: 0, akun: '', sumber_dana: '', keterangan: '', dibayarkan: '', buki_nota: '', ttd_penerima: '' };
       const g = grp[no];
@@ -8367,7 +8387,7 @@ async function pageLaporanCetak() {
     { id: 'jmasuk', no: 7, ico: '📥', nama: 'Jurnal Kas Masuk', desc: 'Daftar penerimaan kas (BKM) — Debet & saldo berjalan' },
     { id: 'kmasuk', no: 8, ico: '🧾', nama: 'Kwitansi Kas Masuk', desc: 'Kumpulan dokumen kwitansi penerimaan (BKM) — 1 lembar F4 potrait berisi 3 kwitansi (opsi: 1/halaman F4 landscape)' },
     { id: 'jkeluar', no: 9, ico: '📤', nama: 'Jurnal Kas Keluar', desc: 'Daftar pengeluaran kas (BKK) — Kredit & saldo berjalan' },
-    { id: 'kkeluar', no: 10, ico: '📑', nama: 'Kwitansi Kas Keluar', desc: 'Kumpulan dokumen kwitansi pengeluaran (BKK) — 1 lembar F4 potrait berisi 3 kwitansi (opsi: 1/halaman F4 landscape)' },
+    { id: 'kkeluar', no: 10, ico: '📑', nama: 'Kwitansi Kas Keluar', desc: 'Kumpulan dokumen kwitansi pengeluaran (BKK) — pengeluaran kas khusus dikecualikan — 1 lembar F4 potrait berisi 3 kwitansi (opsi: 1/halaman F4 landscape)' },
     { id: 'slip', no: 11, ico: '💼', nama: 'Slip Gaji', desc: 'Slip BUKTI PENGELUARAN KAS per periode — pilih periode lalu cetak semua slip' },
   ];
   $('#content').innerHTML = `
@@ -9254,6 +9274,7 @@ async function kwitansiBkkCanvas(j, set) {
 async function bukaKwitansiBKK(id) {
   const j = JLIST.find(x => x.id === id);
   if (!j) return toast('Jurnal tidak ditemukan', 'error');
+  if (jurnalKasKhusus(j)) return toast('Pengeluaran kas khusus tidak memakai kwitansi kas keluar', 'error');
   let set;
   try { set = await API.get('/api/pengaturan'); }
   catch (e) { return toast('Gagal memuat pengaturan: ' + e.message, 'error'); }
