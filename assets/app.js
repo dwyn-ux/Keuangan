@@ -10412,6 +10412,59 @@ function waliNavigate(hash) {
 }
 
 /* =========================================================
+   PEMBARUAN KODE — peringatan setelah git pull / upload file ke hosting
+   Server menghitung sidik jari md5 isi file kode (GET p=versi, tanpa login).
+   Halaman membandingkannya tiap 60 detik & saat tab kembali aktif; bila berbeda,
+   banner "Pembaruan tersedia" muncul di atas konten. Tombol Perbarui memuat ulang
+   halaman dengan ?_v=… supaya index.html diambil dari server, lalu aset js/css
+   diverifikasi ulang (lihat .htaccess: Cache-Control no-cache).
+   ========================================================= */
+let VERSI_KODE = '';          /* sidik jari yang dimuat halaman ini */
+let UPDATE_TAMPIL = false;    /* banner sudah pernah ditampilkan */
+
+async function cekVersiKode() {
+  let v = '';
+  try { v = String((((await API.get('/api/versi')) || {}).v) || ''); } catch (e) { return; }
+  if (!v) return;
+  /* respons pertama = penanda versi yang sedang berjalan; sesudahnya dibandingkan */
+  if (!VERSI_KODE) { VERSI_KODE = v; return; }
+  if (v === VERSI_KODE || UPDATE_TAMPIL) return;
+  UPDATE_TAMPIL = true;
+  const b = $('#updateBanner');
+  if (b) b.hidden = false;
+}
+
+function perbaruiHalaman() {
+  const u = new URL(location.href);
+  u.searchParams.set('_v', VERSI_KODE || String(Date.now()));
+  location.replace(u.pathname + u.search + u.hash);
+}
+
+/* index.html versi lama mungkin belum memuat banner — jangan sampai error di sini
+   menghentikan sisa berkas (termasuk INIT) */
+const btnUpdate = $('#updateBannerBtn');
+if (btnUpdate) btnUpdate.onclick = () => {
+  btnUpdate.disabled = true; btnUpdate.textContent = 'Memuat ulang…';
+  perbaruiHalaman();
+};
+const btnUpdateX = $('#updateBannerX');
+if (btnUpdateX) btnUpdateX.onclick = () => { $('#updateBanner').hidden = true; };
+
+/* buang penanda ?_v=… hasil tombol Perbarui supaya URL tetap rapi
+   (param lain pada URL halaman ikut dipertahankan) */
+const qVersi = new URLSearchParams(location.search);
+if (qVersi.has('_v')) {
+  qVersi.delete('_v');
+  const sVersi = qVersi.toString();
+  try { history.replaceState(null, '', location.pathname + (sVersi ? '?' + sVersi : '') + location.hash); } catch (e) {}
+}
+
+cekVersiKode();                                  /* tandai versi sedini mungkin */
+setInterval(cekVersiKode, 60000);                /* tiap menit */
+window.addEventListener('focus', cekVersiKode);  /* tab kembali aktif */
+document.addEventListener('visibilitychange', () => { if (!document.hidden) cekVersiKode(); });
+
+/* =========================================================
    INIT
    ========================================================= */
 (async function init() {

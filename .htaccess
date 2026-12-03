@@ -19,3 +19,12 @@ AddDefaultCharset UTF-8
 </IfModule>
 
 DirectoryIndex index.html
+
+# Aset kode selalu diverifikasi ulang ke server — setelah git pull / upload file
+# baru, tombol "Perbarui" di aplikasi benar-benar memuat index.html, app.js &
+# style.css terbaru (tanpa menunggu cache browser kedaluwarsa).
+<IfModule mod_headers.c>
+    <FilesMatch "\.(html|js|css)$">
+        Header set Cache-Control "no-cache, must-revalidate"
+    </FilesMatch>
+</IfModule>

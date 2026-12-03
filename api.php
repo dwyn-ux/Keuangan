@@ -34,6 +34,26 @@ function pengaturan_versi(array $p): array {
     return $p;
 }
 
+/** Sidik jari versi kode: gabungan md5 isi file inti (bukan data).
+    git pull / upload file baru ke hosting → isi file berubah → sidik jari berubah →
+    halaman yang sedang terbuka tahu ada pembaruan dan menampilkan tombol "Perbarui".
+    Dipakai oleh GET p=versi (tanpa login), dipanggil aplikasi tiap 60 detik. */
+function versi_kode(): string {
+    static $v = null;
+    if ($v !== null) { return $v; }
+    /* file yang membentuk tampilan & API — daftarkan juga bila menambah file kode baru
+       (folder data/ TIDAK ikut: mengubah data lewat aplikasi bukan "pembaruan kode") */
+    $berkas = ['index.html', 'api.php', 'db.php', 'pdf.php', 'slip.html',
+               'assets/style.css', 'assets/app.js', 'assets/charts.js', 'assets/qrcode.min.js'];
+    $h = '';
+    foreach ($berkas as $f) {
+        $p = __DIR__ . '/' . $f;
+        $h .= $f . '=' . (is_file($p) ? (string)@md5_file($p) : '-') . '|';
+    }
+    $v = substr(md5($h), 0, 16);
+    return $v;
+}
+
 /* ---------- Helper import Excel ---------- */
 function norm_header(string $h): string {
     $h = lower(trim($h));
@@ -455,6 +475,9 @@ function auth_buat_sesi(array &$db, array $akun): string {
 /** endpoint yang boleh diakses tanpa login (layar login + bot WA) */
 function auth_publik(string $p, string $method, ?string $act, array $body): bool {
     if ($p === 'auth') { return true; }
+    /* sidik jari versi kode — halaman (termasuk layar login) perlu tahu ada pembaruan
+       setelah git pull, jadi dibuka tanpa login & tanpa membaca data apa pun */
+    if ($p === 'versi') { return true; }
     if ($p === 'wa') {
         if ($method === 'POST' && (string)($body['act'] ?? '') === 'rekap') { return false; }  // antre rekap = admin
         if ($method === 'GET' && $act === 'bridge') { return false; }                         // pakai key bridge
@@ -506,6 +529,13 @@ $PERAN = $SESI ? (string)$SESI['peran'] : '';
 /* salinan awal — dipertahankan saat reset / demo / restore agar tidak keluar sendiri */
 $SESI_LAMA     = isset($db['sesi']) && is_array($db['sesi']) ? $db['sesi'] : [];
 $PENGGUNA_LAMA = isset($db['pengguna']) && is_array($db['pengguna']) ? $db['pengguna'] : [];
+
+/* ---------- versi kode (deteksi pembaruan setelah git pull / upload) ----------
+   GET p=versi → {v, waktu}. Tanpa login, tidak membaca data. */
+if ($p === 'versi') {
+    if ($method !== 'GET') { fail('Method tidak diizinkan', 405); }
+    out(['v' => versi_kode(), 'waktu' => date('c')]);
+}
 
 if ($p === 'auth') {
     if ($method === 'GET') {

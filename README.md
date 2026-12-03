@@ -42,6 +42,16 @@ Aplikasi kas pondok pesantren berbasis web — **jurnal kas masuk (BKM) & kas ke
 
 > Folder `data/` dilindungi `.htaccess` agar `db.json` tidak bisa diakses publik. Jika hosting Anda menonaktifkan `.htaccess`, pindahkan folder `data/` ke luar `public_html` dan sesuaikan path di `db.php`.
 
+## 🔄 Pembaruan setelah `git pull` / upload file baru
+
+Setelah kode diperbarui di hosting, **tab browser yang sedang terbuka tidak langsung tahu** — ia masih memakai `app.js` / `style.css` lama. Aplikasi mendeteksi pembaruan sendiri dan menawarkan tombol perbarui:
+
+1. **Deteksi.** Server menghitung **sidik jari md5** gabungan isi file kode (`index.html`, `api.php`, `db.php`, `pdf.php`, `slip.html`, `assets/style.css`, `assets/app.js`, `assets/charts.js`, `assets/qrcode.min.js`) lewat **`GET api.php?p=versi`** (publik, tanpa login, tidak membaca data). Halaman membandingkannya **tiap 60 detik**, setiap kali **tab kembali aktif** (`focus` / `visibilitychange`), dan saat halaman dimuat.
+2. **Peringatan.** Bila sidik jari berbeda dari yang dimuat halaman ini, muncul banner **"🔄 Pembaruan tersedia"** di atas konten (warna hijau-teal, di bawah banner sandi bawaan) dengan tombol **⟳ Perbarui Sekarang** dan **✕** (menyembunyikan sampai muat ulang berikutnya).
+3. **Muat ulang.** Tombol Perbarui menambahkan `?_v=<sidik jari>` pada URL lalu memuat ulang — `index.html` diambil dari server (bukan cache), dan `.htaccess` menyetel `Cache-Control: no-cache, must-revalidate` untuk `.html/.js/.css` (modul `mod_headers`) supaya `app.js` & `style.css` ikut diverifikasi ulang. Penanda `?_v=` dibersihkan dari URL begitu halaman tampil.
+
+> **Sidik jari hanya menghitung file kode, bukan `data/`** — mengubah data lewat aplikasi (jurnal, tagihan, dst.) **tidak** memunculkan banner ini. Bila Anda menambah file kode baru (mis. `assets/foo.js`), daftarkan di fungsi `versi_kode()` pada `api.php` agar perubahannya ikut terdeteksi. Menambah/mengubah file di folder `bot/` juga tidak terdeteksi (bot dijalankan terpisah oleh Node.js).
+
 ## 🗂️ Struktur Folder
 
 ```
@@ -49,7 +59,7 @@ public_html/
 ├── index.html        # Halaman aplikasi (SPA)
 ├── api.php           # Semua endpoint API (GET/POST/PUT/DELETE, body JSON)
 ├── db.php            # Helper database JSON (tidak bisa diakses langsung)
-├── .htaccess         # Proteksi file sensitif + folder bot/
+├── .htaccess         # Proteksi file sensitif + folder bot/ + cache aset (no-cache utk html/js/css)
 ├── assets/
 │   ├── style.css     # Tema dark gold (gelap-emas), responsif, mode cetak
 │   ├── app.js        # Logika semua halaman + modal
@@ -124,9 +134,10 @@ Bot WA Web memproses **antrean kirim** dari tombol **Kirim WhatsApp** Kwitansi &
 
 ## 🔌 Ringkasan API (`api.php?p=...`)
 
-> **Autentikasi:** semua endpoint wajib membawa token sesi sebagai query **`&auth=<token>`** (alternatif: header `X-Auth`). Token didapat dari `POST p=auth&act=login`. Pengecualian publik: `p=auth`, `p=kwitansi` (bootstrap token bot — daftar BKM **disensor** tanpa sesi), `p=wa` (state bot — field `qr`/`kode` **dikosongkan** tanpa sesi) dan `p=gaji&act=terima` (halaman **tanda tangan slip gaji** `slip.html` — hanya membaca 1 slip & menyimpan kanvas ttd). Tanpa sesi → **401**; selain admin & wali (`p=wali`) → **403**. **Peran `upj`** dijaga server-side (bukan cuma sembunyi menu): yang diizinkan hanya `p=auth`, `p=pengaturan` (GET), `p=santri` (GET), `p=akun` (GET), `p=tahun` (GET), `p=pembagian` (GET/POST), `p=mutasi` (GET, `sub` harus `uang-saku`/`tabungan`/`tagihan-lain`), `p=kaskus-keluar`, `p=jurnal` (GET → arah keluar saja — kas khusus untuk sinkronisasi + seluruh baris `pencatat=upj`, POST hanya kas keluar sumber dana bebas, PUT/DELETE hanya baris keluar **yang dicatat lewat halaman UPJ**) — sisanya **403**, termasuk `p=dashboard`, `p=laporan`, `p=pengguna`, `p=saldo-bank`, `p=kreditur`, `p=guru`, `p=gaji`, `p=iuran`, serta endpoint publik `p=wa`, `p=kwitansi` & `p=gaji` **saat dibuka dengan sesi UPJ** (tanpa sesi tetap publik untuk bot, layar login & link slip gaji).
+> **Autentikasi:** semua endpoint wajib membawa token sesi sebagai query **`&auth=<token>`** (alternatif: header `X-Auth`). Token didapat dari `POST p=auth&act=login`. Pengecualian publik: `p=auth`, `p=versi` (sidik jari versi kode — **tidak membaca data apa pun**), `p=kwitansi` (bootstrap token bot — daftar BKM **disensor** tanpa sesi), `p=wa` (state bot — field `qr`/`kode` **dikosongkan** tanpa sesi) dan `p=gaji&act=terima` (halaman **tanda tangan slip gaji** `slip.html` — hanya membaca 1 slip & menyimpan kanvas ttd). Tanpa sesi → **401**; selain admin & wali (`p=wali`) → **403**. **Peran `upj`** dijaga server-side (bukan cuma sembunyi menu): yang diizinkan hanya `p=auth`, `p=versi`, `p=pengaturan` (GET), `p=santri` (GET), `p=akun` (GET), `p=tahun` (GET), `p=pembagian` (GET/POST), `p=mutasi` (GET, `sub` harus `uang-saku`/`tabungan`/`tagihan-lain`), `p=kaskus-keluar`, `p=jurnal` (GET → arah keluar saja — kas khusus untuk sinkronisasi + seluruh baris `pencatat=upj`, POST hanya kas keluar sumber dana bebas, PUT/DELETE hanya baris keluar **yang dicatat lewat halaman UPJ**) — sisanya **403**, termasuk `p=dashboard`, `p=laporan`, `p=pengguna`, `p=saldo-bank`, `p=kreditur`, `p=guru`, `p=gaji`, `p=iuran`, serta endpoint publik `p=wa`, `p=kwitansi` & `p=gaji` **saat dibuka dengan sesi UPJ** (tanpa sesi tetap publik untuk bot, layar login & link slip gaji).
 
 - `p=auth` — **publik**: GET status → `{login:false, profil}` bila belum masuk, atau `{login, peran, nama, username, santri_id, profil, sandi_default}` (penanda sandi masih bawaan `admin`); POST `{act:'login', username, sandi}` → `{token, peran, nama, santri_id, profil}`; POST `{act:'logout'}`; POST `{act:'ganti-sandi', sandi_lama, sandi_baru}`
+- `p=versi` — **publik**: GET → `{v, waktu}` — **sidik jari md5** gabungan isi file kode (`index.html`, `api.php`, `db.php`, `pdf.php`, `slip.html`, `assets/*`; `data/` tidak ikut). Dipanggil halaman tiap 60 detik untuk mendeteksi **pembaruan setelah `git pull` / upload file** → banner "Pembaruan tersedia" (lihat bagian [Pembaruan kode](#-pembaruan-setelah-git-pull--upload-file-baru))
 - `p=pengguna` — **admin only**: GET daftar akun (`{id, peran, username, nama, santri_id, nama_santri, kelas, no_wa, aktif, …}`); POST `{peran:'admin'|'wali'|'upj', username, sandi, nama, santri_id, aktif}` (wali wajib `santri_id`; **upj tanpa `santri_id`** — `nama` jadi nama tampilan, `peran` selain ketiganya → 400 `Peran tidak valid (admin | wali | upj)`; username min. 3 & unik, sandi min. 4); `&id=` PUT (field mana pun — username/sandi boleh dikosongkan agar tidak diubah; peran admin terakhir & akun sendiri terlindungi) / DELETE (tidak bisa menghapus akun yang sedang login & admin terakhir; sesi akun itu ikut dicabut)
 - `p=wali` — **portal wali santri** (admin memakai `&santri_id=`, wali sendiri otomatis pakai santrinya): GET `sub=ringkas` → `santri, profil, saldo{uang_saku, tabungan, tagihan_lain, total}, tagihan_bulan{periode, jumlah, total, dibayar, sisa, persen, rows[]}, tunggakan{jumlah, total, rows[]}, sisa_semua`; GET `sub=tagihan&periode=&status=` → `rekap[]` per periode + `ringkas{jumlah,total,dibayar,sisa}` + `list[]` {label, jenis, nominal, dibayar, sisa, status, riwayat[]} — **admin** boleh `&santri_id=` lain, **wali** diabaikan/dipaksa ke santrinya sendiri; GET `sub=mutasi&akun=uang-saku|tabungan|tagihan-lain&dari=&sampai=&arah=masuk|keluar` → `saldo_awal, saldo_akhir, total_masuk, total_keluar, jumlah, list[]` (saldo berjalan tiap baris)
 - `p=pengaturan` — GET/PUT profil & saldo awal (termasuk `wa_bridge_url`, `wa_bridge_key` utk panel Koneksi WA Bridge)
@@ -187,3 +198,5 @@ Buka **Laporan Keuangan** → atur periode → klik **🖨️ Cetak / PDF** → 
 | Halaman kosong / 500 | Cek `PHP version` di cPanel (butuh ≥ 7.4), lihat `error_log` |
 | `db.json` bisa dibuka publik | `.htaccess` tidak aktif → pindahkan `data/` ke luar `public_html` |
 | Data hilang saat ganti hosting | Selalu unduh **Backup** dari menu Pengaturan sebelum pindah |
+| Setelah `git pull`, tampilan lama masih muncul | Tunggu ±1 menit (atau pindah tab lalu kembali) sampai banner **🔄 Pembaruan tersedia** muncul → klik **⟳ Perbarui Sekarang**; bila terburu-buru, muat ulang manual (Ctrl/Cmd+Shift+R) |
+| Banner Pembaruan tidak muncul padahal kode sudah berubah | `mod_headers` tidak aktif (aturan cache di `.htaccess` dilewati — reload manual tetap cukup), atau file kode baru belum didaftarkan di fungsi `versi_kode()` (`api.php`) |
