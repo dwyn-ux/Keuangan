@@ -1958,6 +1958,8 @@ if ($p === 'jurnal') {
         $arah   = (string)($body['arah'] ?? 'masuk') === 'keluar' ? 'keluar' : 'masuk';
         $tanggal = (string)($body['tanggal'] ?? '');
         $jt      = (string)($body['jenis_transaksi'] ?? '');
+        /* pengguna UPJ: Jenis Transaksi selalu Cas — field disembunyikan di form */
+        if ($AKSES_UPJ) { $jt = 'Cas'; }
         $nominal = angka_import($body['nominal'] ?? null);
         $akun    = trim((string)($body['akun'] ?? ''));
         $sumber  = trim((string)($body['sumber_dana'] ?? ''));
@@ -2263,6 +2265,7 @@ if ($p === 'jurnal') {
 
         $tanggal = isset($body['tanggal']) ? (string)$body['tanggal'] : $j['tanggal'];
         $jt      = isset($body['jenis_transaksi']) ? (string)$body['jenis_transaksi'] : $j['jenis_transaksi'];
+        if ($AKSES_UPJ) { $jt = 'Cas'; }   /* pengguna UPJ selalu Cas */
         $nominal = array_key_exists('nominal', $body) ? angka_import($body['nominal']) : (float)$j['nominal'];
         if ($tanggal === '') { fail('Tanggal wajib diisi'); }
         if (!in_array($jt, ['Cas', 'BRI', 'BSI', 'BPD'], true)) { fail('Jenis transaksi tidak valid'); }
@@ -2486,6 +2489,7 @@ if ($p === 'pembagian') {
         $tanggal = trim((string)($body['tanggal'] ?? ''));
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $tanggal)) { fail('Tanggal wajib diisi (format YYYY-MM-DD)'); }
         $jt = (string)($body['jenis_transaksi'] ?? 'Cas');
+        if ($AKSES_UPJ) { $jt = 'Cas'; }   /* pengguna UPJ: field disembunyikan — selalu Cas */
         if (!in_array($jt, ['Cas', 'BRI', 'BSI', 'BPD'], true)) { fail('Jenis transaksi tidak valid'); }
 
         $sumber = trim((string)($body['sumber_dana'] ?? ''));

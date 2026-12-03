@@ -28,6 +28,7 @@
       <button class="btn btn-primary btn-block" id="authBtn" type="submit">Masuk</button>
     </form>
     <p class="auth-hint" id="authHint">Akun bawaan: <code>admin</code> / <code>admin</code> — segera ganti setelah berhasil masuk.</p>
+    <p class="auth-hint"><button type="button" class="btn btn-sm" id="btnSegarAuth" title="Ambil halaman & aset terbaru dari server (pengganti Ctrl+Shift+R)">⟳ Muat ulang segar</button></p>
   </div>
 </div>
 
@@ -41,6 +42,7 @@
         <span id="waliNamaSantri">—</span>
       </div>
     </div>
+    <button class="btn-icon" id="btnSegarWali" title="Muat ulang segar — pengganti Ctrl+Shift+R" aria-label="Muat ulang segar">⟳</button>
     <button class="btn-icon" id="waliKeluar" title="Keluar">⎋</button>
   </header>
   <main class="wali-body" id="waliContent"></main>
@@ -139,6 +141,7 @@
         <select id="tahunPilih" class="tahun-pilih" title="Tahun aktif (data per tahun)" aria-label="Tahun aktif" hidden></select>
         <span class="date-chip" id="todayChip"></span>
         <button class="btn" id="btnPetunjuk" title="Tampilkan / sembunyikan teks penjelasan & petunjuk di semua halaman" aria-label="Petunjuk">👁️</button>
+        <button class="btn" id="btnSegar" title="Muat ulang segar — ambil halaman & aset terbaru dari server (pengganti Ctrl+Shift+R, bisa juga dari HP)" aria-label="Muat ulang segar">⟳</button>
         <span class="user-chip" id="userChip" hidden>👤 <span id="userChipNama"></span></span>
         <button class="btn" id="btnKeluar">Keluar</button>
         <button class="btn btn-primary" id="btnTambahCepat">＋ Entry Kas</button>
@@ -176,8 +179,47 @@
 <div class="toast-wrap" id="toastWrap"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="assets/qrcode.min.js"></script>
-<script src="assets/charts.js"></script>
-<script src="assets/app.js"></script>
+
+<!-- ============ MUAT ULANG SEGAR (pengganti Ctrl+Shift+R, juga bisa dari HP) ============
+     URL dibuka dengan penanda unik sehingga index.html diambil dari server, bukan cache. -->
+<script>
+function segarkanHalaman() {
+  try {
+    var u = new URL(location.href);
+    u.searchParams.set('_v', Date.now().toString(36));
+    location.replace(u.pathname + u.search + u.hash);
+  } catch (e) { location.reload(); }
+}
+['btnSegar', 'btnSegarAuth', 'btnSegarWali'].forEach(function (id) {
+  var b = document.getElementById(id);
+  if (b) b.addEventListener('click', segarkanHalaman);
+});
+</script>
+
+<!-- ============ Aset lokal dimuat memakai penanda versi server (?v=<sidik jari>)
+     Setelah git pull / upload file, halaman selalu mengambil kode TERBARU walau
+     aturan Cache-Control di .htaccess tidak aktif di hosting. Bila API gagal atau
+     timeout 4 detik, aset tetap dimuat tanpa penanda — aplikasi jalan seperti biasa. -->
+<script>
+(function () {
+  var BERKAS = ['assets/qrcode.min.js', 'assets/charts.js', 'assets/app.js'];
+  function muat(v) {
+    BERKAS.forEach(function (f) {
+      var s = document.createElement('script');
+      s.src = f + (v ? '?v=' + encodeURIComponent(v) : '');
+      s.async = false;                 /* urutan eksekusi = urutan pemasangan */
+      document.body.appendChild(s);
+    });
+  }
+  try {
+    var ac = new AbortController();
+    var batas = setTimeout(function () { ac.abort(); }, 4000);
+    fetch('api.php?p=versi', { cache: 'no-store', signal: ac.signal })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { clearTimeout(batas); muat(d && d.v ? String(d.v) : ''); })
+      .catch(function () { clearTimeout(batas); muat(''); });
+  } catch (e) { muat(''); }
+})();
+</script>
 </body>
 </html>

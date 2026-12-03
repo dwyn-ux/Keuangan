@@ -2191,7 +2191,7 @@ function modalPembagian(listSantri, kode) {
   openModal('💰 Pembagian Uang Saku Kumulatif', `
     <div class="filters" style="margin-bottom:6px">
       <div class="field"><label>Tanggal</label><input type="date" id="pg-tgl" value="${today()}"></div>
-      <div class="field"><label>Jenis Transaksi</label><select id="pg-jenis">${['Cas', 'BRI', 'BSI', 'BPD'].map(v => `<option>${v}</option>`).join('')}</select></div>
+      ${peranUpj() ? '' : `<div class="field"><label>Jenis Transaksi</label><select id="pg-jenis">${['Cas', 'BRI', 'BSI', 'BPD'].map(v => `<option>${v}</option>`).join('')}</select></div>`}
       <div class="field"><label>Kelompok (judul PDF)</label><select id="pg-kelompok"><option value="">Tanpa label</option><option>Putra</option><option>Putri</option></select></div>
       <div class="field grow"><label>Keterangan</label><input id="pg-ket" value="${esc(autoKet(today()))}"></div>
     </div>
@@ -2283,7 +2283,8 @@ function modalPembagian(listSantri, kode) {
     try {
       const r = await API.post('/api/pembagian', {
         tanggal,
-        jenis_transaksi: $('#pg-jenis').value,
+        /* pengguna UPJ: field Jenis Transaksi disembunyikan — selalu Cas */
+        jenis_transaksi: (peranUpj() || !$('#pg-jenis')) ? 'Cas' : $('#pg-jenis').value,
         kelompok: $('#pg-kelompok').value,
         keterangan: $('#pg-ket').value.trim(),
         items
@@ -3105,7 +3106,7 @@ async function pageKaskusKeluar() {
           <select id="kkj-akun"><option value="">— Pilih akun pengeluaran —</option>${akunKeluar.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select></div>
         <div class="field grow"><label>Kas Keluar dari Akun Pemasukan</label>
           <select id="kkj-sumber"><option value="">— Pilih sumber dana —</option>${pemasukan.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('')}</select></div>
-        <div class="field"><label>Jenis Transaksi</label><select id="kkj-jenis">${['Cas', 'BRI', 'BSI', 'BPD'].map(v => `<option ${v === 'Cas' ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+        ${peranUpj() ? '' : `<div class="field"><label>Jenis Transaksi</label><select id="kkj-jenis">${['Cas', 'BRI', 'BSI', 'BPD'].map(v => `<option ${v === 'Cas' ? 'selected' : ''}>${v}</option>`).join('')}</select></div>`}
         <div class="field"><label>Nominal (Rp)</label><input type="number" id="kkj-nom" min="1" step="1000" placeholder="0"></div>
         <div class="field grow" id="kkj-f-dib"><label>Dibayarkan kepada</label><input id="kkj-dib" placeholder="diketik manual — tampil di kwitansi BKK"></div>
         <div class="field grow"><label>Keterangan</label><input id="kkj-ket" placeholder="mis. Listrik aula November"></div>
@@ -3211,7 +3212,7 @@ async function pageKaskusKeluar() {
   $('#kkj-reset').onclick = () => {
     $('#kkj-tgl').value = today(); $('#kkj-nom').value = ''; $('#kkj-ket').value = '';
     akunEl.value = ''; $('#kkj-dib').value = ''; sumberEl.value = '';
-    $('#kkj-jenis').value = 'Cas';
+    const jJenisK = $('#kkj-jenis'); if (jJenisK) jJenisK.value = 'Cas';
     autoBkk.on = true; bkkEl.value = '';
     buktiReset();
     buktiPreview('kkj-nt-prev', 'kkj-nt-del', ''); buktiPreview('kkj-ttd-prev', 'kkj-ttd-del', '');
@@ -3224,7 +3225,8 @@ async function pageKaskusKeluar() {
       no_bkk: bkkEl.value.trim(),
       akun: akunEl.value,
       sumber_dana: sumberEl.value,
-      jenis_transaksi: $('#kkj-jenis').value,
+      /* pengguna UPJ: field Jenis Transaksi disembunyikan — selalu Cas */
+      jenis_transaksi: (peranUpj() || !$('#kkj-jenis')) ? 'Cas' : $('#kkj-jenis').value,
       nominal: Number($('#kkj-nom').value),
       keterangan: $('#kkj-ket').value.trim(),
       dibayarkan: $('#kkj-dib').value.trim()
