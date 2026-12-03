@@ -314,21 +314,27 @@
         + baris(ambil('Murabi'), 'Tunjangan Murabi');
       rTunj += sisaGrup('B');
 
-      var rIns = '', totalIns = 0;
+      var rIns = '';
       rinci.forEach(function (e, i) {
         if (sudah[i]) { return; }
         sudah[i] = true;
         rIns += anak(e.nama || 'Insentif', e.nominal, e.volume);
-        totalIns += jmlKomp(e.nominal, e.volume);
       });
-      if (!rinci.length) {
-        rIns = anak('Insentif', r.insentif, 0);
-        totalIns = Number(r.insentif) || 0;
-      }
+      if (!rinci.length) { rIns = anak('Insentif', r.insentif, 0); }
+      /* seluruh rincian A+B+C — dasar Total Insentif sebelum potongan */
+      var totalRinci = rinci.length
+        ? rinci.reduce(function (a, e) { return a + jmlKomp(e.nominal, e.volume); }, 0)
+        : (Number(r.insentif) || 0);
 
+      /* nama jenis potongan = kolom "Jenis" pada Rekap Insentif (diisi server dari data guru bila batch kosong) */
       var potNama = String(r.potongan_jenis || '').trim() || 'Potongan';
       var potJml  = jmlKomp(r.potongan, r.potongan_vol);
       var rPot    = anak(potNama, r.potongan, r.potongan_vol);
+      /* Total Insentif sebelum potongan = A (pokok SMP/SMA) + B (seluruh tunjangan) + C (seluruh rincian) */
+      var totalSebelum = jmlKomp(r.gaji_pokok, r.gaji_pokok_vol)
+        + jmlKomp(Number(r.gaji_pokok_sma) || 0, Number(r.gaji_pokok_sma_vol) || 0)
+        + jmlKomp(r.tunjangan, r.tunjangan_vol)
+        + totalRinci;
       var hari = '';
       try { hari = new Date(slip.tanggal + 'T00:00:00').toLocaleDateString('id-ID', { weekday: 'long' }); } catch (e) {}
       var ket = [slip.akun, slip.sumber_dana].filter(Boolean).join(' ← ');
@@ -341,7 +347,7 @@
           '<tr><td class="k">Periode</td><td class="c">:</td><td class="v">' + esc(periodeLabel(slip.periode)) + '</td></tr>' +
           '<tr><td class="k">Jumlah</td><td class="c">:</td><td class="v"><strong>' + kw(r.total) + '</strong></td></tr>' +
           '<tr><td class="k">Terbilang</td><td class="c">:</td><td class="v"><em>' + esc(terbilangRapi(r.total)) + '</em></td></tr>' +
-          '<tr><td class="k">Dibayarkan Kepada</td><td class="c">:</td><td class="v"><strong>' + esc(slip.nama) + '</strong>' + (slip.jabatan ? ' — ' + esc(slip.jabatan) : '') + '</td></tr>' +
+          '<tr><td class="k">Dibayarkan Kepada</td><td class="c">:</td><td class="v"><strong>' + esc(slip.nama) + '</strong></td></tr>' +
           '<tr><td class="k">Keterangan</td><td class="c">:</td><td class="v">' + esc(ket) + '</td></tr>' +
         '</table>' +
         '<table class="surat-tbl bk-tbl slip-rincian">' +
@@ -355,9 +361,10 @@
             grup('A', 'Gaji Pokok', rPokok) +
             grup('B', jab ? 'Tunjangan \u2014 ' + jab : 'Tunjangan', rTunj) +
             (rIns ? '<tr class="bk-grp"><td class="num"><strong>C</strong></td><td colspan="4"><strong>Insentif Lainnya</strong></td></tr>' +
-              rIns + sub('Total Insentif sebelum potongan', totalIns) : '') +
+              rIns : '') +
+            (totalSebelum ? sub('Total Insentif sebelum potongan', totalSebelum) : '') +
             grup('D', 'Potongan', rPot) +
-            (rIns ? sub('Total Insentif setelah potongan', totalIns - potJml) : '') +
+            (totalSebelum ? sub('Total Insentif setelah potongan', totalSebelum - potJml) : '') +
             '<tr class="bk-total"><td></td><td colspan="3"><strong>Jumlah terima</strong></td><td class="num"><strong>' + kw(r.total) + '</strong></td></tr>' +
           '</tbody>' +
         '</table>';

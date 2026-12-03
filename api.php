@@ -3483,13 +3483,16 @@ function gaji_siapkan(array $db, array $items): array {
         $tt    = gaji_jumlah($pokok, $pVol) + gaji_jumlah($pokokSma, $psVol)
                + gaji_jumlah($tunj, $tVol) + $ins - gaji_jumlah($pot, $qVol);
         if ($tt < 0) { fail('Total gaji ' . (string)$g['nama'] . ' tidak boleh minus — periksa potongan'); }
+        /* nama jenis potongan: kolom "Jenis" pada Rekap Insentif (tersinkron ke data guru) lebih dulu */
+        $pjT = trim((string)($g['potongan_jenis'] ?? ''));
+        if ($pjT === '') { $pjT = trim((string)($itP['potongan_jenis'] ?? '')); }
         $siap[] = ['g' => $g,
             'gaji_pokok' => $pokok, 'gaji_pokok_vol' => $pVol, 'gaji_pokok_sat' => gaji_sat($itP['gaji_pokok_sat'] ?? ''),
             'gaji_pokok_sma' => $pokokSma, 'gaji_pokok_sma_vol' => $psVol,
             'tunjangan' => $tunj, 'tunjangan_vol' => $tVol, 'tunjangan_sat' => gaji_sat($itP['tunjangan_sat'] ?? ''),
             'insentif' => $ins, 'insentif_rinci' => $rinci,
             'potongan' => $pot, 'potongan_vol' => $qVol, 'potongan_sat' => gaji_sat($itP['potongan_sat'] ?? ''),
-            'potongan_jenis' => trim((string)($itP['potongan_jenis'] ?? ($g['potongan_jenis'] ?? ''))),
+            'potongan_jenis' => $pjT,
             'total' => $tt];
         $total += $tt;
     }
@@ -3602,6 +3605,10 @@ if ($p === 'gaji') {
 
         if ($method === 'GET') {
             $setT = $db['pengaturan'];
+            /* nama jenis potongan = kolom "Jenis" Rekap Insentif (via data guru) bila batch tidak menyimpannya */
+            $gT2 = find_by_id($db['guru'] ?? [], $gId);
+            $potJT = $gT2 ? trim((string)($gT2['potongan_jenis'] ?? '')) : '';
+            if ($potJT === '') { $potJT = trim((string)($iT['potongan_jenis'] ?? '')); }
             out([
                 'slip' => [
                     'id'      => (string)$bT['id'],
@@ -3630,7 +3637,7 @@ if ($p === 'gaji') {
                         'potongan'   => (float)($iT['potongan'] ?? 0),
                         'potongan_vol'   => (float)($iT['potongan_vol'] ?? 0),
                         'potongan_sat'   => (string)($iT['potongan_sat'] ?? ''),
-                        'potongan_jenis' => (string)($iT['potongan_jenis'] ?? ''),
+                        'potongan_jenis' => $potJT,
                         'total'      => (float)($iT['total'] ?? 0),
                     ],
                     'ttd'      => (string)($iT['ttd'] ?? ''),

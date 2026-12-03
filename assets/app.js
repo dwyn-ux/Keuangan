@@ -4458,22 +4458,34 @@ function slipHTML(b, it, elId) {
 
   /* C — Insentif Lainnya: sisa rincian yang tak masuk A/B (data lama tanpa rinci → 1 baris) */
   let rIns = '';
-  let totalIns = 0;
   rinci.forEach((e, i) => {
     if (sudah.has(i)) { return; }
     sudah.add(i);
     rIns += anak(e.nama || 'Insentif', e.nominal, e.volume);
-    totalIns += jmlKomp(e.nominal, e.volume);
   });
-  if (!rinci.length) {
-    rIns = anak('Insentif', it.insentif, 0);
-    totalIns = Number(it.insentif) || 0;
-  }
+  if (!rinci.length) { rIns = anak('Insentif', it.insentif, 0); }
+  /* seluruh rincian A+B+C — dasar Total Insentif sebelum potongan */
+  const totalRinci = rinci.length
+    ? rinci.reduce((a, e) => a + jmlKomp(e.nominal, e.volume), 0)
+    : (Number(it.insentif) || 0);
 
-  /* D — Potongan: nama jenis diambil dari kolom "Jenis" Rekap Insentif */
-  const potNama = String(it.potongan_jenis || '').trim() || 'Potongan';
+  /* D — Potongan: nama jenis = kolom "Jenis" yang di-entry pada Rekap Insentif
+     (sudah dua arah Rekap ↔ Data Guru — ambil dari data guru dulu, batch jadi cadangan) */
+  const potJenisRekap = (() => {
+    try {
+      const g = (GJ && Array.isArray(GJ.guru) ? GJ.guru : []).find(x => String(x.id) === String(it.guru_id));
+      return g ? String(g.potongan_jenis || '').trim() : '';
+    } catch (e) { return ''; }
+  })();
+  const potNama = potJenisRekap || String(it.potongan_jenis || '').trim() || 'Potongan';
   const potJml  = jmlKomp(it.potongan, it.potongan_vol);
   const rPot    = anak(potNama, it.potongan, it.potongan_vol);
+
+  /* Total Insentif sebelum potongan = A (pokok SMP/SMA) + B (seluruh tunjangan) + C (seluruh rincian) */
+  const totalSebelum = jmlKomp(it.gaji_pokok, it.gaji_pokok_vol)
+    + jmlKomp(Number(it.gaji_pokok_sma) || 0, Number(it.gaji_pokok_sma_vol) || 0)
+    + jmlKomp(it.tunjangan, it.tunjangan_vol)
+    + totalRinci;
 
   return `
     <article class="surat" id="${elId || 'slip-body'}">
@@ -4495,7 +4507,7 @@ function slipHTML(b, it, elId) {
         <tr><td class="k">Periode</td><td class="c">:</td><td class="v">${esc(periodeLabel(b.periode))}</td></tr>
         <tr><td class="k">Jumlah</td><td class="c">:</td><td class="v"><strong>${kw(it.total)}</strong></td></tr>
         <tr><td class="k">Terbilang</td><td class="c">:</td><td class="v"><em>${esc(terbilangRapi(it.total))}</em></td></tr>
-        <tr><td class="k">Dibayarkan Kepada</td><td class="c">:</td><td class="v"><strong>${esc(it.nama)}</strong>${it.jabatan ? ' — ' + esc(it.jabatan) : ''}</td></tr>
+        <tr><td class="k">Dibayarkan Kepada</td><td class="c">:</td><td class="v"><strong>${esc(it.nama)}</strong></td></tr>
         <tr><td class="k">Keterangan</td><td class="c">:</td><td class="v">${esc([b.akun, b.sumber_dana].filter(Boolean).join(' ← '))}${b.keterangan ? ' · ' + esc(b.keterangan) : ''}</td></tr>
       </table>
 
@@ -4511,10 +4523,10 @@ function slipHTML(b, it, elId) {
           ${grup('B', jab ? 'Tunjangan — ' + jab : 'Tunjangan', rTunj)}
           ${rIns ? `
           <tr class="bk-grp"><td class="num"><strong>C</strong></td><td colspan="4"><strong>Insentif Lainnya</strong></td></tr>
-          ${rIns}
-          ${sub('Total Insentif sebelum potongan', totalIns)}` : ''}
+          ${rIns}` : ''}
+          ${totalSebelum ? sub('Total Insentif sebelum potongan', totalSebelum) : ''}
           ${grup('D', 'Potongan', rPot)}
-          ${rIns ? sub('Total Insentif setelah potongan', totalIns - potJml) : ''}
+          ${totalSebelum ? sub('Total Insentif setelah potongan', totalSebelum - potJml) : ''}
           <tr class="bk-total"><td></td><td colspan="3"><strong>Jumlah terima</strong></td><td class="num"><strong>${kw(it.total)}</strong></td></tr>
         </tbody>
       </table>
@@ -6271,7 +6283,7 @@ async function pageGaji() {
       </div>
       ${GJ.list.length ? `
       <div class="table-wrap"><table>
-        <thead><tr><th>Periode</th><th>Tanggal</th><th>No BKK</th><th>Akun Pengeluaran</th><th>Sumber Dana</th><th class="num">Orang</th><th class="num">Total</th><th>Status</th><th></th></tr></thead>
+        <thead><tr><th></th><th>Tanggal</th><th>No BKK</th><th>Akun Pengeluaran</th><th>Sumber Dana</th><th class="num">Orang</th><th class="num">Total</th><th>Status</th><th></th></tr></thead>
         <tbody>${barisBatch}</tbody>
       </table></div>` : `
       <div class="empty"><div class="empty-ico">💼</div><p>Belum ada pembayaran gaji. Tambahkan data guru lalu klik <strong>Bayar Gaji Periode</strong>.</p></div>`}
