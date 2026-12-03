@@ -4626,7 +4626,7 @@ function bukaSlip(b, it) {
   };
 }
 
-/* ---------- cetak SELURUH slip satu periode dalam satu sesi cetak — F4 landscape margin 0,5 cm, warna tetap ---------- */
+/* ---------- cetak SELURUH slip satu periode dalam satu sesi cetak — F4 portrait margin 0,5 cm, warna tetap ---------- */
 async function cetakSlipSemua(b) {
   let batch = b;
   if (!Array.isArray(batch.items) || !batch.items.length) {
@@ -4645,25 +4645,28 @@ async function cetakSlipSemua(b) {
 <title>Slip Gaji ${esc(periodeLabel(batch.periode))}</title>
 <style>${css}</style>
 <style>
-@page { size: 330mm 215mm; margin: 0.5cm; }
+@page { size: 210mm 330mm; margin: 0.5cm; }
 *, *::before, *::after { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 html, body { margin:0; padding:0; background:#fff; }
 .surat { page-break-after: always; break-after: page; box-shadow:none;
-  border:0; border-radius:0; max-width:none; width:100%; margin:0; }
+  border:0; border-radius:0;
+  /* lebar diset persis = lebar isi halaman (210 mm − margin 0,5 cm = 200 mm) supaya
+     tata letak di layar sama dengan saat cetak → perhitungan zoom tidak meleset */
+  width:200mm; max-width:200mm; margin:0 auto; }
 .surat:last-child { page-break-after: auto; break-after: auto; }
 </style></head><body>${items.map((it, i) => slipHTML(batch, it, 'slip-body-' + i)).join('\n')}</body></html>`);
   doc.close();
 
-  /* PAKSA F4 (330×215 mm) — 1 slip = tepat 1 halaman, tidak boleh lebih.
+  /* PAKSA F4 portrait (210×330 mm) — 1 slip = tepat 1 halaman, tidak boleh lebih.
      Ukur tinggi tiap .surat lalu pasang zoom agar TINGGI VISUAL-nya pas dengan
-     tinggi isi halaman (margin @page 0,5 cm atas+bawah → 205 mm). zoom mengubah
+     tinggi isi halaman (margin @page 0,5 cm atas+bawah → 320 mm). zoom mengubah
      tata letak sehingga pemisah halaman ikut memakai ukuran hasil zoom. Tinggi
      hasil zoom diukur ulang (bukan asumsi) karena zoom ikut melebarkan tata letak
      isi — skala disempurnakan beberapa kali sampai benar-benar muat. Skala diulang
      saat beforeprint karena logo & gambar tanda tangan baru termuat sesudah halaman
      dibuka. */
   const MM = 96 / 25.4;
-  const tinggiF4 = (215 - 10) * MM;
+  const tinggiF4 = (330 - 10) * MM;
   const tinggiEl = (el) => {
     try { const r = el.getBoundingClientRect(); if (r && r.height) { return r.height; } } catch (e) {}
     return el.offsetHeight || 0;
@@ -4711,7 +4714,7 @@ html, body { margin:0; padding:0; background:#fff; }
     try { w.focus(); } catch (e) {}
     setTimeout(() => { try { w.print(); } catch (e) {} }, 250);
   })();
-  toast(`Membuka cetak ${items.length} slip — kertas F4 landscape (330×215 mm), 1 slip per halaman`);
+  toast(`Membuka cetak ${items.length} slip — kertas F4 portrait (210×330 mm), 1 slip per halaman`);
 }
 
 /* ---------- kirim slip satu periode ke WhatsApp secara KUMULATIF ----------
