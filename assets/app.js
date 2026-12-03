@@ -10415,12 +10415,20 @@ function waliNavigate(hash) {
    PEMBARUAN KODE — peringatan setelah git pull / upload file ke hosting
    Server menghitung sidik jari md5 isi file kode (GET p=versi, tanpa login).
    Halaman membandingkannya tiap 60 detik & saat tab kembali aktif; bila berbeda,
-   banner "Pembaruan tersedia" muncul di atas konten. Tombol Perbarui memuat ulang
-   halaman dengan ?_v=… supaya index.html diambil dari server, lalu aset js/css
-   diverifikasi ulang (lihat .htaccess: Cache-Control no-cache).
+   banner "Pembaruan tersedia" muncul di atas konten. Selama banner terlihat,
+   halaman juga MEMUAT ULANG OTOMATIS tiap 30 detik — tapi hanya bila AMAN:
+   tidak ada modal terbuka, fokus tidak di kolom isian, dan tidak ada ketikan
+   60 detik terakhir, sehingga pengisian form tidak pernah hilang. Tombol
+   "⟳ Perbarui Sekarang" tetap bisa diklik kapan saja; tombol "✕ Nanti"
+   mematikan muat ulang otomatis. Reload memakai ?_v=… supaya index.html diambil
+   dari server, lalu aset js/css diverifikasi ulang (.htaccess: no-cache).
    ========================================================= */
 let VERSI_KODE = '';          /* sidik jari yang dimuat halaman ini */
 let UPDATE_TAMPIL = false;    /* banner sudah pernah ditampilkan */
+let UPDATE_DITOLAK = false;   /* "Nanti" ditekan → muat ulang otomatis dimatikan */
+let WAKTU_UPDATE = 0;         /* kapan banner muncul (ms) — beri pengguna waktu membaca */
+let TERAKHIR_UBAH = 0;        /* ketikan user terakhir (ms) */
+window.__updAuto = null;      /* id interval muat ulang otomatis */
 
 async function cekVersiKode() {
   let v = '';
@@ -10430,15 +10438,58 @@ async function cekVersiKode() {
   if (!VERSI_KODE) { VERSI_KODE = v; return; }
   if (v === VERSI_KODE || UPDATE_TAMPIL) return;
   UPDATE_TAMPIL = true;
+  WAKTU_UPDATE = Date.now();
   const b = $('#updateBanner');
-  if (b) b.hidden = false;
+  if (b) { b.hidden = false; teksUpdate(false); }
+  mulaiAutoUpdate();
+}
+
+/* boleh muat ulang otomatis? — tidak ada form modal, tidak fokus di kolom isian,
+   dan tidak ada ketikan 60 detik terakhir */
+function updateAman() {
+  const mb = $('#modalBackdrop');
+  if (mb && !mb.hidden) return false;
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable)) return false;
+  if (Date.now() - TERAKHIR_UBAH < 60000) return false;
+  return true;
+}
+
+/* teks banner — "menunggu selesai" vs "siap dimuat ulang otomatis" */
+function teksUpdate(menunggu) {
+  const s = $('#updateBannerTeks');
+  if (!s) return;
+  s.innerHTML = menunggu
+    ? '🔄 <strong>Pembaruan tersedia.</strong> Menunggu Anda selesai — halaman dimuat ulang otomatis bila aman (dicek tiap 30 detik).'
+    : '🔄 <strong>Pembaruan tersedia.</strong> Aplikasi di server sudah diperbarui — halaman akan dimuat ulang otomatis, atau klik tombol sekarang.';
 }
 
 function perbaruiHalaman() {
+  hentikanAutoUpdate();
   const u = new URL(location.href);
   u.searchParams.set('_v', VERSI_KODE || String(Date.now()));
   location.replace(u.pathname + u.search + u.hash);
 }
+
+function autoUpdateCek() {
+  if (!UPDATE_TAMPIL || UPDATE_DITOLAK) return;
+  if (Date.now() - WAKTU_UPDATE < 30000) return;            /* beri waktu membaca banner */
+  const b = $('#updateBanner'), admin = $('#adminApp');
+  if (!b || b.hidden || !admin || admin.hidden) return;     /* hanya saat banner terlihat */
+  const aman = updateAman();
+  teksUpdate(!aman);
+  if (aman) perbaruiHalaman();
+}
+function mulaiAutoUpdate() { if (!window.__updAuto) window.__updAuto = setInterval(autoUpdateCek, 30000); }
+function hentikanAutoUpdate() { if (window.__updAuto) { clearInterval(window.__updAuto); window.__updAuto = null; } }
+
+/* catat ketikan user supaya muat ulang otomatis tidak memotong pengisian form */
+const tandaiUbah = (e) => {
+  const t = e.target;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) TERAKHIR_UBAH = Date.now();
+};
+document.addEventListener('input', tandaiUbah, true);
+document.addEventListener('change', tandaiUbah, true);
 
 /* index.html versi lama mungkin belum memuat banner — jangan sampai error di sini
    menghentikan sisa berkas (termasuk INIT) */
@@ -10448,7 +10499,11 @@ if (btnUpdate) btnUpdate.onclick = () => {
   perbaruiHalaman();
 };
 const btnUpdateX = $('#updateBannerX');
-if (btnUpdateX) btnUpdateX.onclick = () => { $('#updateBanner').hidden = true; };
+if (btnUpdateX) btnUpdateX.onclick = () => {
+  UPDATE_DITOLAK = true;
+  hentikanAutoUpdate();
+  $('#updateBanner').hidden = true;
+};
 
 /* buang penanda ?_v=… hasil tombol Perbarui supaya URL tetap rapi
    (param lain pada URL halaman ikut dipertahankan) */
@@ -10460,9 +10515,11 @@ if (qVersi.has('_v')) {
 }
 
 cekVersiKode();                                  /* tandai versi sedini mungkin */
-setInterval(cekVersiKode, 60000);                /* tiap menit */
-window.addEventListener('focus', cekVersiKode);  /* tab kembali aktif */
-document.addEventListener('visibilitychange', () => { if (!document.hidden) cekVersiKode(); });
+setInterval(cekVersiKode, 60000);                /* deteksi pembaruan tiap menit */
+/* tab kembali aktif → cek versi, dan bila banner sudah ada langsung cek kelayakan */
+const aktifkanTab = () => { cekVersiKode(); if (UPDATE_TAMPIL) autoUpdateCek(); };
+window.addEventListener('focus', aktifkanTab);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) aktifkanTab(); });
 
 /* =========================================================
    INIT
