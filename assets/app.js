@@ -68,19 +68,28 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 /* Tanggal acuan tahun aktif (dari server: p=tahun) — form & chip memakai tanggal ini
    supaya default tanggal ikut tahun aktif, bukan tanggal browser. */
 let TGL_ACUAN = '';
+/* jam server (WIB) − jam perangkat (ms) — diisi dari `p=tahun` → `waktu`.
+   Semua jam/tanggal di UI memakai jamServer() supaya tidak ikut zona atau jam
+   HP/PC yang bisa beda (bahkan salah), dan tanggal ikut berganti saat server
+   melewati tengah malam walau tab dibiarkan terbuka. */
+let OFFSET_JAM = 0;
+function jamServer() { return new Date(Date.now() + OFFSET_JAM); }
 let TAHUN_AKTIF = 0;
 let TAHUN_DAFTAR = [];
 /* true = tahun aktif memakai saldo awal carry-over (2027 dst) — kolom saldo awal
    kas khusus di Data Santri dihitung server & input-nya dikunci */
 let TAHUN_CARRY = false;
+/* urutan pemuatan tahun — hasil GET yang dilancarkan SEBELUM ganti tahun selesai
+   tidak boleh menimpa tahun aktif yang baru (balasan telat saat poll berkala) */
+let TAHUN_SEQ = 0;
 const today = () => {
   if (TGL_ACUAN) return TGL_ACUAN;
-  const d = new Date();
+  const d = jamServer();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const thisMonth = () => today().slice(0, 7);
 /* tahun aktif — dipakai default laporan ("l-tahun") dsb */
-const tahunAktif = () => TAHUN_AKTIF || (new Date().getFullYear());
+const tahunAktif = () => TAHUN_AKTIF || (jamServer().getFullYear());
 const BLN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const periodeLabel = (p) => { const [y, m] = String(p).split('-'); return `${BLN[+m - 1]} ${y}`; };
 /* Periode berikutnya: '2026-01' → '2026-02', '2026-12' → '2027-01' */
@@ -458,23 +467,53 @@ $('#btnPetunjuk').onclick = () => terapkanPetunjuk(document.body.classList.conta
 /* ---------------- Header info ---------------- */
 /* Tahun aktif (server) — isi TGL_ACUAN/TAHUN_AKTIF + dropdown pojok kanan atas */
 async function muatTahun() {
-  try { terapkanTahun(await API.get('/api/tahun')); } catch (e) { /* ignore */ }
+  const seq = TAHUN_SEQ;
+  try {
+    const t = await API.get('/api/tahun');
+    if (seq !== TAHUN_SEQ) return;   /* ganti tahun sedang berjalan — abaikan balasan lama */
+    terapkanTahun(t);
+  } catch (e) { /* ignore */ }
 }
 function terapkanTahun(t) {
   TAHUN_AKTIF = Number(t && t.aktif) || TAHUN_AKTIF;
   TAHUN_DAFTAR = (t && Array.isArray(t.daftar)) ? t.daftar.map(Number) : TAHUN_DAFTAR;
   TAHUN_CARRY = !!(t && t.carry);
   TGL_ACUAN = String((t && t.tanggal) || '');
+  /* selisih jam server − jam perangkat → semua jam UI pakai jamServer() */
+  const wkt = Date.parse(String((t && t.waktu) || ''));
+  if (wkt) OFFSET_JAM = wkt - Date.now();
   const sel = $('#tahunPilih');
   if (sel) {
-    sel.innerHTML = TAHUN_DAFTAR.map(y => `<option value="${y}"${y === TAHUN_AKTIF ? ' selected' : ''}>${y}</option>`).join('');
+    /* daftar opsi hanya dibangun ulang kalau isinya berbeda — muatTahun() dipanggil
+       berkala utk menyegarkan tanggal, jangan tutup dropdown yg sedang terbuka */
+    const daftarStr = TAHUN_DAFTAR.join(',');
+    if (sel.dataset.daftar !== daftarStr) {
+      sel.innerHTML = TAHUN_DAFTAR.map(y => `<option value="${y}"${y === TAHUN_AKTIF ? ' selected' : ''}>${y}</option>`).join('');
+      sel.dataset.daftar = daftarStr;
+    } else if (sel.value !== String(TAHUN_AKTIF)) {
+      sel.value = String(TAHUN_AKTIF);
+    }
     sel.hidden = peranUpj();   /* akun UPJ hanya membaca — ganti tahun = admin */
   }
+  gambarChipTanggal();
+}
+
+/* Chip pojok kanan atas: tanggal acuan (TGL_ACUAN) + JAM SERVER.
+   Jam perangkat sengaja tidak dipakai — chip harus menunjukkan waktu server (WIB)
+   agar kelihatan sinkron; jamnya ikut berganti walau tab dibiarkan terbuka. */
+function gambarChipTanggal() {
   const chip = $('#todayChip');
-  if (chip && TGL_ACUAN) {
+  if (!chip) return;
+  const d = jamServer();
+  let teks;
+  if (TGL_ACUAN) {
     const [Y, M, D] = TGL_ACUAN.split('-').map(Number);
-    chip.textContent = new Date(Y, M - 1, D).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    teks = new Date(Y, M - 1, D).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  } else {
+    teks = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   }
+  teks += ' · ' + String(d.getHours()).padStart(2, '0') + '.' + String(d.getMinutes()).padStart(2, '0');
+  if (chip.textContent !== teks) chip.textContent = teks;
 }
 
 async function loadHeader() {
@@ -487,10 +526,7 @@ async function loadHeader() {
     $('#brandNama').textContent = p.nama_pesantren;
     $('#brandTahun').textContent = 'TA ' + (p.tahun_ajaran || '-');
   } catch (e) { /* ignore */ }
-  if (!$('#todayChip').textContent) {
-    const d = new Date();
-    $('#todayChip').textContent = d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  }
+  gambarChipTanggal();   /* fallback bila server belum mengirim tanggal */
 }
 
 /* Ganti tahun aktif → semua data (jurnal, tagihan, saldo, …) ikut tahun terpilih */
@@ -498,6 +534,7 @@ async function gantiTahun(y) {
   y = Number(y);
   if (!y || y === TAHUN_AKTIF) return;
   const sel = $('#tahunPilih');
+  TAHUN_SEQ++;                     /* batalkan GET tahun yang masih melayang */
   try {
     const t = await API.post('/api/tahun', { tahun: y });
     terapkanTahun(t);
@@ -1102,7 +1139,7 @@ async function pageJurnal() {
   if (f.jenis_transaksi && f.jenis_transaksi !== 'semua') qs.set('jenis_transaksi', f.jenis_transaksi);
   qs.set('arah', f.arah);
 
-  const thn = String(f.tanggal || today()).slice(0, 4) || String(new Date().getFullYear());
+  const thn = String(f.tanggal || today()).slice(0, 4) || String(jamServer().getFullYear());
   /* nomor BKK berikutnya mengikuti sumber dana preset (kas khusus → seri US/TAB/TL terpisah) */
   const cfgAwal  = MUTASI_CFG[f.preset || ''] || null;
   const sumber0  = (!masuk && cfgAwal) ? cfgAwal.akun : '';
@@ -10516,8 +10553,17 @@ if (qVersi.has('_v')) {
 
 cekVersiKode();                                  /* tandai versi sedini mungkin */
 setInterval(cekVersiKode, 60000);                /* deteksi pembaruan tiap menit */
-/* tab kembali aktif → cek versi, dan bila banner sudah ada langsung cek kelayakan */
-const aktifkanTab = () => { cekVersiKode(); if (UPDATE_TAMPIL) autoUpdateCek(); };
+
+/* jam server di chip — berdetik tiap detik (jamServer() = jam perangkat + offset
+   dari p=tahun&waktu, jadi tetap benar walau jam HP/PC beda zona) */
+setInterval(gambarChipTanggal, 1000);
+/* segarkan tanggal acuan tiap menit agar tanggal ikut berganti walau tab
+   dibiarkan terbuka lewat tengah malam, dan offset jam server selalu segar */
+const segarkanAcuan = () => { if (SESI) muatTahun(); };
+setInterval(segarkanAcuan, 60000);
+/* tab kembali aktif → cek versi + tanggal acuan, dan bila banner sudah ada
+   langsung cek kelayakan auto-reload */
+const aktifkanTab = () => { cekVersiKode(); segarkanAcuan(); if (UPDATE_TAMPIL) autoUpdateCek(); };
 window.addEventListener('focus', aktifkanTab);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) aktifkanTab(); });
 

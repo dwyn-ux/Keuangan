@@ -4,6 +4,12 @@
  * Helper penyimpanan JSON — tanpa database, ramah shared hosting.
  */
 
+/* Zona waktu resmi aplikasi: WIB (pesantren di Bogor, Jawa Barat).
+   Tanpa baris ini tanggal & jam mengikuti php.ini hosting — sering UTC — sehingga
+   chip tanggal, default form ("hari ini") & jatuh tempo tertinggal 7 jam dari
+   pengguna (00.00–07.00 WIB masih menampilkan tanggal kemarin). */
+date_default_timezone_set('Asia/Jakarta');
+
 /* =========================================================
  * DATA PER TAHUN
  *   db.json           → data GLOBAL (pengaturan, akun, login, kategori, guru, …)

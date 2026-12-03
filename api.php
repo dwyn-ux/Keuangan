@@ -1343,6 +1343,9 @@ if ($p === 'tahun') {
             'daftar'  => db_tahun_daftar(),
             'periode' => db_periode_sekarang($db),
             'tanggal' => db_tanggal_sekarang($db),
+            /* jam server (WIB) — browser memakainya utk chip jam & fallback tanggal
+               supaya tidak ikut zona/jam perangkat yang bisa beda */
+            'waktu'   => date('c'),
             /* true = tahun ini memakai saldo awal carry-over (2027 dst) →
                kolom saldo awal di Data Santri dihitung server, input disembunyikan */
             'carry'   => isset($db['saldo_awal_tahun']),
@@ -1363,6 +1366,7 @@ if ($p === 'tahun') {
             'daftar'  => db_tahun_daftar(),
             'periode' => db_periode_sekarang($db),
             'tanggal' => db_tanggal_sekarang($db),
+            'waktu'   => date('c'),
             'carry'   => isset($db['saldo_awal_tahun']),
         ]);
     }
