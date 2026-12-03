@@ -4400,6 +4400,7 @@ function slipHTML(b, it, elId) {
   /* pemetaan nama rincian → kelompok slip (meniru header Rekap Insentif):
      A Gaji Pokok — Guru Al-Qur'an, Musyrif, Gaji Pokok Laundry, Pengabdian
      B Tunjangan   — Kehadiran, Pendidikan, Keluarga, Masa Kerja, Wali Kelas, Murabi, Jabatan 2
+                     (Jabatan 2 memakai nama kolom "Jabatan 2" Rekap Insentif bila custom)
      sisanya       — C Insentif Lainnya */
   const normNama = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const GRUP_RINCI = (() => {
@@ -4416,6 +4417,17 @@ function slipHTML(b, it, elId) {
     set('B', 'Wali Kelas', 'Murabi', 'Jabatan 2');
     return m;
   })();
+
+  /* data guru (tersinkron dari Rekap Insentif) — sumber nama jenis potongan & nama Jabatan 2 */
+  const guruIt = (() => {
+    try { return (GJ && Array.isArray(GJ.guru) ? GJ.guru : []).find(x => String(x.id) === String(it.guru_id)) || null; }
+    catch (e) { return null; }
+  })();
+
+  /* Jabatan 2: rincian bernama kolom "Jabatan 2" Rekap Insentif → dipaksa ke kelompok B Tunjangan
+     (nama rincian custom seperti "Ketua Kegiatan" tadinya jatuh ke C Insentif Lainnya) */
+  const jab2 = String(it.jabatan_2 || '').trim() || (guruIt ? String(guruIt.jabatan_2 || '').trim() : '');
+  if (jab2) { GRUP_RINCI[normNama(jab2)] = 'B'; }
 
   const rinci = (Array.isArray(it.insentif_rinci) ? it.insentif_rinci : [])
     .filter(e => e && jmlKomp(e.nominal, e.volume) > 0);
@@ -4471,12 +4483,7 @@ function slipHTML(b, it, elId) {
 
   /* D — Potongan: nama jenis = kolom "Jenis" yang di-entry pada Rekap Insentif
      (sudah dua arah Rekap ↔ Data Guru — ambil dari data guru dulu, batch jadi cadangan) */
-  const potJenisRekap = (() => {
-    try {
-      const g = (GJ && Array.isArray(GJ.guru) ? GJ.guru : []).find(x => String(x.id) === String(it.guru_id));
-      return g ? String(g.potongan_jenis || '').trim() : '';
-    } catch (e) { return ''; }
-  })();
+  const potJenisRekap = guruIt ? String(guruIt.potongan_jenis || '').trim() : '';
   const potNama = potJenisRekap || String(it.potongan_jenis || '').trim() || 'Potongan';
   const potJml  = jmlKomp(it.potongan, it.potongan_vol);
   const rPot    = anak(potNama, it.potongan, it.potongan_vol);

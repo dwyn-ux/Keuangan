@@ -3493,6 +3493,7 @@ function gaji_siapkan(array $db, array $items): array {
             'insentif' => $ins, 'insentif_rinci' => $rinci,
             'potongan' => $pot, 'potongan_vol' => $qVol, 'potongan_sat' => gaji_sat($itP['potongan_sat'] ?? ''),
             'potongan_jenis' => $pjT,
+            'jabatan_2' => trim((string)($g['jabatan_2'] ?? '')),
             'total' => $tt];
         $total += $tt;
     }
@@ -3563,6 +3564,7 @@ function gaji_baris(array $rowP, array $jurnalIds): array {
         'potongan_vol'   => $rowP['potongan_vol'],
         'potongan_sat'   => $rowP['potongan_sat'],
         'potongan_jenis' => (string)($rowP['potongan_jenis'] ?? ''),
+        'jabatan_2' => (string)($rowP['jabatan_2'] ?? ''),
         'total'      => $rowP['total'],
         'jurnal_ids' => $jurnalIds,
         'ttd'        => '',
@@ -3609,6 +3611,9 @@ if ($p === 'gaji') {
             $gT2 = find_by_id($db['guru'] ?? [], $gId);
             $potJT = $gT2 ? trim((string)($gT2['potongan_jenis'] ?? '')) : '';
             if ($potJT === '') { $potJT = trim((string)($iT['potongan_jenis'] ?? '')); }
+            /* nama Jabatan 2 (kolom Rekap) — dipakai slip utk menaruk rincian bernama sama ke kelompok Tunjangan */
+            $jt2T = trim((string)($iT['jabatan_2'] ?? ''));
+            if ($jt2T === '' && $gT2) { $jt2T = trim((string)($gT2['jabatan_2'] ?? '')); }
             out([
                 'slip' => [
                     'id'      => (string)$bT['id'],
@@ -3638,6 +3643,7 @@ if ($p === 'gaji') {
                         'potongan_vol'   => (float)($iT['potongan_vol'] ?? 0),
                         'potongan_sat'   => (string)($iT['potongan_sat'] ?? ''),
                         'potongan_jenis' => $potJT,
+                        'jabatan_2' => $jt2T,
                         'total'      => (float)($iT['total'] ?? 0),
                     ],
                     'ttd'      => (string)($iT['ttd'] ?? ''),

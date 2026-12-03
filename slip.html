@@ -234,6 +234,7 @@
   /* pemetaan nama rincian → kelompok slip (meniru header Rekap Insentif):
      A Gaji Pokok — Guru Al-Qur'an, Musyrif, Gaji Pokok Laundry, Pengabdian
      B Tunjangan   — Kehadiran, Pendidikan, Keluarga, Masa Kerja, Wali Kelas, Murabi, Jabatan 2
+                     (Jabatan 2 memakai nama kolom "Jabatan 2" Rekap Insentif bila custom)
      sisanya       — C Insentif Lainnya */
   function normNama(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
   var GRUP_RINCI = (function () {
@@ -269,6 +270,9 @@
       document.title = 'Slip Gaji ' + (slip.nama || '');
 
       var r = slip.rincian || {};
+      /* Jabatan 2: rincian bernama kolom "Jabatan 2" Rekap Insentif → dipaksa ke kelompok B Tunjangan */
+      var jab2 = String(r.jabatan_2 || '').trim();
+      if (jab2) { GRUP_RINCI[normNama(jab2)] = 'B'; }
       var rinci = (Array.isArray(r.insentif_rinci) ? r.insentif_rinci : [])
         .filter(function (e) { return e && jmlKomp(e.nominal, e.volume) > 0; });
       var sudah = {};
