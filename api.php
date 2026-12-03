@@ -3489,6 +3489,7 @@ function gaji_siapkan(array $db, array $items): array {
             'tunjangan' => $tunj, 'tunjangan_vol' => $tVol, 'tunjangan_sat' => gaji_sat($itP['tunjangan_sat'] ?? ''),
             'insentif' => $ins, 'insentif_rinci' => $rinci,
             'potongan' => $pot, 'potongan_vol' => $qVol, 'potongan_sat' => gaji_sat($itP['potongan_sat'] ?? ''),
+            'potongan_jenis' => trim((string)($itP['potongan_jenis'] ?? ($g['potongan_jenis'] ?? ''))),
             'total' => $tt];
         $total += $tt;
     }
@@ -3558,6 +3559,7 @@ function gaji_baris(array $rowP, array $jurnalIds): array {
         'potongan'   => $rowP['potongan'],
         'potongan_vol'   => $rowP['potongan_vol'],
         'potongan_sat'   => $rowP['potongan_sat'],
+        'potongan_jenis' => (string)($rowP['potongan_jenis'] ?? ''),
         'total'      => $rowP['total'],
         'jurnal_ids' => $jurnalIds,
         'ttd'        => '',
@@ -3628,6 +3630,7 @@ if ($p === 'gaji') {
                         'potongan'   => (float)($iT['potongan'] ?? 0),
                         'potongan_vol'   => (float)($iT['potongan_vol'] ?? 0),
                         'potongan_sat'   => (string)($iT['potongan_sat'] ?? ''),
+                        'potongan_jenis' => (string)($iT['potongan_jenis'] ?? ''),
                         'total'      => (float)($iT['total'] ?? 0),
                     ],
                     'ttd'      => (string)($iT['ttd'] ?? ''),

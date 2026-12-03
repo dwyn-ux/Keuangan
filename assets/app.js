@@ -1208,6 +1208,16 @@ async function pageJurnal() {
             <option>Cas</option><option>BRI</option><option>BSI</option><option>BPD</option>
           </select></div>
           <div class="field"><label>Nominal (Rp)</label><input type="number" id="j-nom" min="1" step="1000" placeholder="0"></div>
+          <div class="bukti-box bukti-inline" id="j-bukti-transfer" hidden>
+            <div class="bukti-head"><strong>📷 Foto Bukti Transfer</strong><span class="hint">tampil di kwitansi BKM — pratinjau (klik foto untuk memperbesar), cetak &amp; PNG</span></div>
+            <div class="upload-row">
+              <img class="up-prev" id="j-bt-prev" hidden alt="bukti transfer">
+              <input type="file" id="j-bt-file" accept="image/*" hidden>
+              <button type="button" class="btn btn-sm" id="j-bt-pick">📁 Pilih foto transfer</button>
+              <button type="button" class="btn btn-sm btn-danger" id="j-bt-del" hidden>✕ Hapus foto</button>
+            </div>
+            <span class="hint muted">Otomatis dimunculkan untuk transfer bank (BRI / BSI / BPD) — bukti transfer ikut tercetak pada kwitansi.</span>
+          </div>
           <div class="field field-btn"><label>&nbsp;</label>
             <div class="flex">
               <button class="btn btn-primary" id="j-entry">✔ Entry</button>
@@ -1245,16 +1255,6 @@ async function pageJurnal() {
               <button type="button" class="btn btn-sm" id="ker-kosong">🗑 Kosongkan</button>
             </div>
           </div>
-        </div>
-        <div class="bukti-box" id="j-bukti-transfer" hidden>
-          <div class="bukti-head"><strong>📷 Foto Bukti Transfer</strong><span class="hint">tampil di kwitansi BKM — pratinjau (klik foto untuk memperbesar), cetak & PNG</span></div>
-          <div class="upload-row">
-            <img class="up-prev" id="j-bt-prev" hidden alt="bukti transfer">
-            <input type="file" id="j-bt-file" accept="image/*" hidden>
-            <button type="button" class="btn btn-sm" id="j-bt-pick">📁 Pilih foto transfer</button>
-            <button type="button" class="btn btn-sm btn-danger" id="j-bt-del" hidden>✕ Hapus foto</button>
-          </div>
-          <span class="hint muted">Otomatis dimunculkan untuk transfer bank (BRI / BSI / BPD) — bukti transfer ikut tercetak pada kwitansi.</span>
         </div>
         <div class="wa-wali-row">
           <label class="wa-wali"><input type="checkbox" id="j-wa-wali">
@@ -4394,19 +4394,86 @@ function slipHTML(b, it, elId) {
   };
   const grup = (huruf, nama, isi) => isi ? `
       <tr class="bk-grp"><td class="num"><strong>${huruf}</strong></td><td colspan="4"><strong>${esc(nama)}</strong></td></tr>${isi}` : '';
-  const rinciIns = (Array.isArray(it.insentif_rinci) ? it.insentif_rinci : [])
-    .filter(e => e && Number(e.nominal) > 0)
-    .map(e => anak(e.nama || 'Insentif', e.nominal, e.volume)).join('')
-    || anak('Insentif', it.insentif, 0);
-  const totalIns = (Array.isArray(it.insentif_rinci) && it.insentif_rinci.length)
-    ? it.insentif_rinci.reduce((a, e) => a + jmlKomp(e.nominal, e.volume), 0)
-    : (Number(it.insentif) || 0);
-  /* pokok SMP & SMA tampil terpisah; batch lama tanpa field SMA → 1 baris "Gaji Pokok" */
+  const sub = (ket, nilai) => `
+      <tr class="bk-sub"><td></td><td colspan="3"><strong>${esc(ket)}</strong></td><td class="num"><strong>${kw(nilai)}</strong></td></tr>`;
+
+  /* pemetaan nama rincian → kelompok slip (meniru header Rekap Insentif):
+     A Gaji Pokok — Guru Al-Qur'an, Musyrif, Gaji Pokok Laundry, Pengabdian
+     B Tunjangan   — Kehadiran, Pendidikan, Keluarga, Masa Kerja, Wali Kelas, Murabi, Jabatan 2
+     sisanya       — C Insentif Lainnya */
+  const normNama = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const GRUP_RINCI = (() => {
+    const m = {};
+    const set = (g, ...n) => n.forEach(x => { m[normNama(x)] = g; });
+    set('A', "Guru Al-Qur'an", 'Guru Qur\'an', 'Guru Al Quran', 'Guru Quran');
+    set('A', 'Musyrif', 'Musrif', 'Musrif/fah');
+    set('A', 'Gaji Pokok Laundry', 'Laundry');
+    set('A', 'Pengabdian');
+    set('B', 'Kehadiran');
+    set('B', 'Pendidikan', 'Tunjangan Pendidikan');
+    set('B', 'Keluarga', 'Tunjangan Keluarga');
+    set('B', 'Masa Kerja', 'Tunjangan Masa Kerja');
+    set('B', 'Wali Kelas', 'Murabi', 'Jabatan 2');
+    return m;
+  })();
+
+  const rinci = (Array.isArray(it.insentif_rinci) ? it.insentif_rinci : [])
+    .filter(e => e && jmlKomp(e.nominal, e.volume) > 0);
+  const sudah = new Set();
+  const ambil = (...alias) => {
+    for (let i = 0; i < rinci.length; i++) {
+      if (sudah.has(i)) { continue; }
+      const n = normNama(rinci[i].nama);
+      if (alias.some(a => normNama(a) === n)) { sudah.add(i); return rinci[i]; }
+    }
+    return null;
+  };
+  const baris = (e, label) => (e ? anak(label != null ? label : (e.nama || 'Insentif'), e.nominal, e.volume) : '');
+  const sisaGrup = (g) => rinci.reduce((acc, e, i) => {
+    if (sudah.has(i) || GRUP_RINCI[normNama(e.nama)] !== g) { return acc; }
+    sudah.add(i);
+    return acc + anak(e.nama || 'Insentif', e.nominal, e.volume);
+  }, '');
+
+  /* A — Gaji Pokok: pokok SMP & SMA + rincian yang menaungi pokok */
   const adaSma = it.gaji_pokok_sma !== undefined && it.gaji_pokok_sma !== null;
-  const rPokok = anak(adaSma ? 'Gaji Pokok SMP' : 'Gaji Pokok', it.gaji_pokok, it.gaji_pokok_vol)
+  let rPokok = anak(adaSma ? 'Gaji Pokok SMP' : 'Gaji Pokok', it.gaji_pokok, it.gaji_pokok_vol)
     + anak('Gaji Pokok SMA', Number(it.gaji_pokok_sma) || 0, Number(it.gaji_pokok_sma_vol) || 0);
-  const rTunj  = anak('Tunjangan', it.tunjangan, it.tunjangan_vol);
-  const rPot   = anak('Potongan', it.potongan, it.potongan_vol);
+  rPokok += baris(ambil('Guru Al-Qur\'an', 'Guru Qur\'an', 'Guru Al Quran', 'Guru Quran'), 'Guru Al-Qur\'an');
+  rPokok += baris(ambil('Musyrif', 'Musrif', 'Musrif/fah'), 'Musyrif');
+  rPokok += baris(ambil('Gaji Pokok Laundry', 'Laundry'), 'Gaji Pokok Laundry');
+  rPokok += baris(ambil('Pengabdian'), 'Pengabdian');
+  rPokok += sisaGrup('A');
+
+  /* B — Tunjangan: rincian 1–5 + Wali Kelas/Murabi; nama jabatan ikut judul grup */
+  const jab = String(it.jabatan || '').trim();
+  let rTunj = baris(ambil('Kehadiran'), 'Kehadiran')
+    + baris(ambil('Pendidikan', 'Tunjangan Pendidikan'), 'Tunjangan Pendidikan')
+    + anak('Tunjangan Jabatan' + (jab ? ' — ' + jab : ''), it.tunjangan, it.tunjangan_vol)
+    + baris(ambil('Keluarga', 'Tunjangan Keluarga'), 'Tunjangan Keluarga')
+    + baris(ambil('Masa Kerja', 'Tunjangan Masa Kerja'), 'Tunjangan Masa Kerja')
+    + baris(ambil('Wali Kelas'), 'Tunjangan Wali Kelas')
+    + baris(ambil('Murabi'), 'Tunjangan Murabi');
+  rTunj += sisaGrup('B');
+
+  /* C — Insentif Lainnya: sisa rincian yang tak masuk A/B (data lama tanpa rinci → 1 baris) */
+  let rIns = '';
+  let totalIns = 0;
+  rinci.forEach((e, i) => {
+    if (sudah.has(i)) { return; }
+    sudah.add(i);
+    rIns += anak(e.nama || 'Insentif', e.nominal, e.volume);
+    totalIns += jmlKomp(e.nominal, e.volume);
+  });
+  if (!rinci.length) {
+    rIns = anak('Insentif', it.insentif, 0);
+    totalIns = Number(it.insentif) || 0;
+  }
+
+  /* D — Potongan: nama jenis diambil dari kolom "Jenis" Rekap Insentif */
+  const potNama = String(it.potongan_jenis || '').trim() || 'Potongan';
+  const potJml  = jmlKomp(it.potongan, it.potongan_vol);
+  const rPot    = anak(potNama, it.potongan, it.potongan_vol);
 
   return `
     <article class="surat" id="${elId || 'slip-body'}">
@@ -4441,12 +4508,13 @@ function slipHTML(b, it, elId) {
         </tr></thead>
         <tbody>
           ${grup('A', 'Gaji Pokok', rPokok)}
-          ${grup('B', 'Tunjangan', rTunj)}
-          ${rinciIns ? `
-          <tr class="bk-grp"><td class="num"><strong>C</strong></td><td colspan="4"><strong>Insentif</strong></td></tr>
-          ${rinciIns}
-          <tr class="bk-sub"><td></td><td colspan="3"><strong>Total Insentif</strong></td><td class="num"><strong>${kw(totalIns)}</strong></td></tr>` : ''}
+          ${grup('B', jab ? 'Tunjangan — ' + jab : 'Tunjangan', rTunj)}
+          ${rIns ? `
+          <tr class="bk-grp"><td class="num"><strong>C</strong></td><td colspan="4"><strong>Insentif Lainnya</strong></td></tr>
+          ${rIns}
+          ${sub('Total Insentif sebelum potongan', totalIns)}` : ''}
           ${grup('D', 'Potongan', rPot)}
+          ${rIns ? sub('Total Insentif setelah potongan', totalIns - potJml) : ''}
           <tr class="bk-total"><td></td><td colspan="3"><strong>Jumlah terima</strong></td><td class="num"><strong>${kw(it.total)}</strong></td></tr>
         </tbody>
       </table>
@@ -4562,13 +4630,124 @@ async function cetakSlipSemua(b) {
 *, *::before, *::after { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 html, body { margin:0; padding:0; background:#fff; }
 .surat { page-break-after: always; break-after: page; box-shadow:none;
-  border:0; border-radius:0; max-width:none; width:100%; margin:0 0 8mm; }
+  border:0; border-radius:0; max-width:none; width:100%; margin:0; }
 .surat:last-child { page-break-after: auto; break-after: auto; }
 </style></head><body>${items.map((it, i) => slipHTML(batch, it, 'slip-body-' + i)).join('\n')}</body></html>`);
   doc.close();
-  w.focus();
-  setTimeout(() => { try { w.print(); } catch (e) {} }, 350);
-  toast(`Membuka cetak ${items.length} slip — pilih printer atau "Simpan sebagai PDF"`);
+
+  /* PAKSA F4 (330×215 mm) — 1 slip = tepat 1 halaman, tidak boleh lebih.
+     Ukur tinggi tiap .surat lalu pasang zoom agar TINGGI VISUAL-nya pas dengan
+     tinggi isi halaman (margin @page 0,5 cm atas+bawah → 205 mm). zoom mengubah
+     tata letak sehingga pemisah halaman ikut memakai ukuran hasil zoom. Tinggi
+     hasil zoom diukur ulang (bukan asumsi) karena zoom ikut melebarkan tata letak
+     isi — skala disempurnakan beberapa kali sampai benar-benar muat. Skala diulang
+     saat beforeprint karena logo & gambar tanda tangan baru termuat sesudah halaman
+     dibuka. */
+  const MM = 96 / 25.4;
+  const tinggiF4 = (215 - 10) * MM;
+  const tinggiEl = (el) => {
+    try { const r = el.getBoundingClientRect(); if (r && r.height) { return r.height; } } catch (e) {}
+    return el.offsetHeight || 0;
+  };
+  const skalaF4 = () => {
+    try {
+      [].slice.call(doc.querySelectorAll('.surat')).forEach(el => {
+        el.style.zoom = ''; el.style.transform = ''; el.style.marginBottom = '';
+        if (!el.getClientRects().length) { return; }
+        const h0 = tinggiEl(el);
+        if (!h0 || h0 <= tinggiF4) { return; }        /* sudah muat — jangan disentuh */
+        const pakaiZoom = !!(w.CSS && w.CSS.supports && w.CSS.supports('zoom', '1'));
+        const sasaran = tinggiF4 - 0.5;              /* beri ruang sub-piksel supaya tidak lebih */
+        let s = sasaran / h0;
+        if (pakaiZoom) {
+          for (let i = 0; i < 12 && s > 0.01; i++) {
+            el.style.zoom = s;
+            const vis = tinggiEl(el);
+            if (!isFinite(vis) || vis <= 0 || vis <= sasaran) { break; }
+            s = s * (sasaran / vis);                 /* zoom melebarkan isi → perkecil lagi */
+          }
+        } else {
+          el.style.transform = 'scale(' + s + ')';
+          el.style.transformOrigin = 'top left';
+          el.style.marginBottom = (h0 * (s - 1)) + 'px';
+        }
+      });
+    } catch (e) {}
+  };
+  const tungguGambar = () => new Promise(res => {
+    const imgs = [].slice.call(doc.images || []);
+    if (!imgs.length) { return res(); }
+    let sisa = imgs.length, sudah = false;
+    const selesai = () => { if (!sudah && --sisa <= 0) { sudah = true; res(); } };
+    imgs.forEach(im => { if (im.complete) { selesai(); } else { im.onload = selesai; im.onerror = selesai; } });
+    setTimeout(() => { if (!sudah) { sudah = true; res(); } }, 5000);
+  });
+  try { w.addEventListener('beforeprint', skalaF4); } catch (e) {}
+  (async () => {
+    try {
+      await tungguGambar();
+      if (w.document && w.document.fonts && w.document.fonts.ready) { await w.document.fonts.ready; }
+    } catch (e) {}
+    skalaF4();
+    try { w.focus(); } catch (e) {}
+    setTimeout(() => { try { w.print(); } catch (e) {} }, 250);
+  })();
+  toast(`Membuka cetak ${items.length} slip — kertas F4 landscape (330×215 mm), 1 slip per halaman`);
+}
+
+/* ---------- kirim slip satu periode ke WhatsApp secara KUMULATIF ----------
+   Satu JPG slip dirender per guru lalu masuk antrean bot (act kirim-wa) —
+   guru tanpa No. WhatsApp dilewati, yang sudah pernah dikirim boleh dikirim ulang. */
+async function muatBatchPenuh(b) {
+  if (b && Array.isArray(b.items) && b.items.length) { return b; }
+  try { return (await API.get('/api/gaji?id=' + encodeURIComponent(b.id))).batch; }
+  catch (e) { throw new Error(e.message || 'Gagal memuat slip periode ini'); }
+}
+
+async function kirimSemuaSlip(b, tombol) {
+  let batch = b;
+  try { batch = await muatBatchPenuh(b); } catch (e) { return toast(e.message, 'error'); }
+  const items = ((batch && batch.items) || []).filter(Boolean);
+  if (!items.length) { return toast('Tidak ada slip pada periode ini', 'error'); }
+  const adaWa = items.filter(it => String(it.no_wa || '').trim());
+  const tanpaWa = items.length - adaWa.length;
+  if (!adaWa.length) { return toast('Belum ada No. WhatsApp pada data guru — isi di Data Guru & Karyawan', 'error'); }
+  const ulang = adaWa.filter(it => it.wa).length;
+  if (!confirm('Kirim slip ' + periodeLabel(batch.periode) + ' ke ' + adaWa.length + ' guru secara kumulatif?'
+    + (tanpaWa ? '\n\n' + tanpaWa + ' guru tanpa No. WhatsApp dilewati.' : '')
+    + (ulang ? '\n' + ulang + ' guru sudah pernah dikirim — akan dikirim ulang.' : '')
+    + '\n\nSlip + tautan tanda tangan masuk antrean bot WhatsApp satu per satu.')) { return; }
+
+  const btn = (tombol && tombol.isConnected) ? tombol : null;
+  const teksAwal = btn ? btn.innerHTML : '';
+  const setTeks = (t) => { if (btn) { btn.innerHTML = t; } };
+  if (btn) { btn.disabled = true; setTeks('⏳ 0/' + adaWa.length); }
+
+  const box = document.createElement('div');
+  box.style.cssText = 'position:absolute;left:-10000px;top:0;width:760px;visibility:hidden;';
+  document.body.appendChild(box);
+
+  let n = 0, gagal = 0;
+  for (const it of adaWa) {
+    try {
+      box.innerHTML = slipHTML(batch, it, 'slip-bulk');
+      const gambar = await domJPG('slip-bulk', 'Slip gaji');
+      await API.post('/api/gaji', {
+        act: 'kirim-wa', id: batch.id, gid: it.guru_id,
+        no_hp: String(it.no_wa || '').trim(),
+        pesan: pesanSlip(batch, it, slipTautan(batch.id, it.guru_id)),
+        gambar
+      });
+      n++;
+    } catch (e) { gagal++; }
+    setTeks('⏳ ' + (n + gagal) + '/' + adaWa.length);
+  }
+  box.remove();
+  if (btn) { btn.disabled = false; setTeks(teksAwal); }
+
+  if (n) { toast(n + ' slip masuk antrean kirim WhatsApp' + (gagal ? ' (' + gagal + ' gagal)' : '')); }
+  if (gagal) { toast(gagal + ' slip gagal dikirim', 'error'); }
+  if (STATE.page === 'gaji') { try { await pageGaji(); } catch (e) {} }
 }
 
 /* ---------- cetak tabel Data Guru & Karyawan — kertas F4 landscape, margin 0,5 cm ---------- */
@@ -6003,6 +6182,7 @@ async function pageGaji() {
         <div class="flex" style="gap:8px;flex-wrap:wrap">
           <button class="btn" id="gj-back">← Daftar Pembayaran</button>
           <button class="btn" id="gj-cetak-semua" title="Cetak seluruh slip periode ini dalam satu sesi">🖨️ Cetak Semua Slip</button>
+          <button class="btn" id="gj-kirim-semua" title="Kirim slip seluruh guru periode ini ke WhatsApp secara kumulatif — 1 antrean per guru">📱 Kirim Semua Slip</button>
           <button class="btn" id="gj-pdf" title="Unduh PDF rincian gaji — 1 baris per guru">⬇ PDF Rincian</button>
           ${draf ? `<button class="btn btn-primary" id="gj-bayar-draf" title="Terbitkan No. BKK &amp; jurnal kas periode ini">✔ Bayar Sekarang</button>` : ''}
         </div>
@@ -6044,6 +6224,7 @@ async function pageGaji() {
 
     $('#gj-back').onclick = () => { STATE.gaji = { q: f.q, tab: f.tab, kelompok: f.kelompok || '' }; pageGaji(); };
     $('#gj-cetak-semua').onclick = () => cetakSlipSemua(b);
+    $('#gj-kirim-semua').onclick = () => kirimSemuaSlip(b, $('#gj-kirim-semua'));
     const pdfBtn = $('#gj-pdf');
     if (pdfBtn) { pdfBtn.onclick = () => unduhPdfGaji(b); }
     const bayarDraf = $('#gj-bayar-draf');
@@ -6076,6 +6257,7 @@ async function pageGaji() {
         ${draf ? `<button class="btn btn-sm btn-primary" data-gj-bayar="${esc(b.id)}" title="Terbitkan No. BKK &amp; jurnal kas periode ini">✔ Bayar</button>` : ''}
         <button class="btn btn-sm" data-gj-cetak="${esc(b.id)}" title="Pilih guru lalu cetak slip periode ini">🖨️ Slip</button>
         <button class="btn btn-sm" data-gj-pdf="${esc(b.id)}" title="Unduh PDF rincian gaji — 1 baris per guru">⬇</button>
+        <button class="btn btn-sm" data-gj-kirim="${esc(b.id)}" title="Kirim seluruh slip periode ini ke WhatsApp secara kumulatif">📱</button>
         <button class="btn btn-sm" data-gj-salin="${esc(b.id)}" title="Salin isi periode ini ke form bayar bulan berikutnya">📋</button>
         <button class="btn btn-sm" data-gj-hapus="${esc(b.id)}">🗑️</button>
       </td>
@@ -6349,6 +6531,13 @@ async function pageGaji() {
   /* unduh PDF rincian gaji — 1 baris per guru, baris pemisah kelompok */
   $$('[data-gj-pdf]').forEach(el => {
     el.onclick = () => unduhPdfGaji({ id: el.dataset.gjPdf });
+  });
+  /* kirim slip kumulatif langsung dari daftar periode */
+  $$('[data-gj-kirim]').forEach(el => {
+    el.onclick = () => {
+      const b = GJ.list.find(x => String(x.id) === String(el.dataset.gjKirim));
+      if (b) { kirimSemuaSlip(b, el); }
+    };
   });
   $$('[data-gj-hapus]').forEach(el => {
     el.onclick = async () => {

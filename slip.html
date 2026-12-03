@@ -227,6 +227,31 @@
   function grup(huruf, nama, isi) {
     return isi ? '<tr class="bk-grp"><td class="num"><strong>' + huruf + '</strong></td><td colspan="4"><strong>' + esc(nama) + '</strong></td></tr>' + isi : '';
   }
+  function sub(ket, nilai) {
+    return '<tr class="bk-sub"><td></td><td colspan="3"><strong>' + esc(ket) + '</strong></td><td class="num"><strong>' + kw(nilai) + '</strong></td></tr>';
+  }
+
+  /* pemetaan nama rincian → kelompok slip (meniru header Rekap Insentif):
+     A Gaji Pokok — Guru Al-Qur'an, Musyrif, Gaji Pokok Laundry, Pengabdian
+     B Tunjangan   — Kehadiran, Pendidikan, Keluarga, Masa Kerja, Wali Kelas, Murabi, Jabatan 2
+     sisanya       — C Insentif Lainnya */
+  function normNama(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  var GRUP_RINCI = (function () {
+    var m = {};
+    var set = function (g) {
+      for (var i = 1; i < arguments.length; i++) { m[normNama(arguments[i])] = g; }
+    };
+    set('A', 'Guru Al-Qur\'an', 'Guru Qur\'an', 'Guru Al Quran', 'Guru Quran');
+    set('A', 'Musyrif', 'Musrif', 'Musrif/fah');
+    set('A', 'Gaji Pokok Laundry', 'Laundry');
+    set('A', 'Pengabdian');
+    set('B', 'Kehadiran');
+    set('B', 'Pendidikan', 'Tunjangan Pendidikan');
+    set('B', 'Keluarga', 'Tunjangan Keluarga');
+    set('B', 'Masa Kerja', 'Tunjangan Masa Kerja');
+    set('B', 'Wali Kelas', 'Murabi', 'Jabatan 2');
+    return m;
+  })();
 
   /* ---------- muat data slip ---------- */
   fetch('api.php?p=gaji&act=terima&id=' + encodeURIComponent(id) + '&g=' + encodeURIComponent(gid))
@@ -244,19 +269,66 @@
       document.title = 'Slip Gaji ' + (slip.nama || '');
 
       var r = slip.rincian || {};
-      var rinciIns = (Array.isArray(r.insentif_rinci) ? r.insentif_rinci : [])
-        .filter(function (e) { return e && Number(e.nominal) > 0; })
-        .map(function (e) { return anak(e.nama || 'Insentif', e.nominal, e.volume); }).join('')
-        || anak('Insentif', r.insentif, 0);
-      var totalIns = (Array.isArray(r.insentif_rinci) && r.insentif_rinci.length)
-        ? r.insentif_rinci.reduce(function (a, e) { return a + jmlKomp(e.nominal, e.volume); }, 0)
-        : (Number(r.insentif) || 0);
+      var rinci = (Array.isArray(r.insentif_rinci) ? r.insentif_rinci : [])
+        .filter(function (e) { return e && jmlKomp(e.nominal, e.volume) > 0; });
+      var sudah = {};
+      var ambil = function () {
+        var alias = [].slice.call(arguments);
+        for (var i = 0; i < rinci.length; i++) {
+          if (sudah[i]) { continue; }
+          var n = normNama(rinci[i].nama);
+          for (var a = 0; a < alias.length; a++) {
+            if (normNama(alias[a]) === n) { sudah[i] = true; return rinci[i]; }
+          }
+        }
+        return null;
+      };
+      var baris = function (e, label) { return e ? anak(label != null ? label : (e.nama || 'Insentif'), e.nominal, e.volume) : ''; };
+      var sisaGrup = function (g) {
+        var out = '';
+        rinci.forEach(function (e, i) {
+          if (sudah[i] || GRUP_RINCI[normNama(e.nama)] !== g) { return; }
+          sudah[i] = true;
+          out += anak(e.nama || 'Insentif', e.nominal, e.volume);
+        });
+        return out;
+      };
+
       /* pokok SMP & SMA terpisah; data lama tanpa field SMA → 1 baris "Gaji Pokok" */
       var adaSma = r.gaji_pokok_sma !== undefined && r.gaji_pokok_sma !== null;
       var rPokok = anak(adaSma ? 'Gaji Pokok SMP' : 'Gaji Pokok', r.gaji_pokok, r.gaji_pokok_vol)
         + anak('Gaji Pokok SMA', Number(r.gaji_pokok_sma) || 0, Number(r.gaji_pokok_sma_vol) || 0);
-      var rTunj  = anak('Tunjangan', r.tunjangan, r.tunjangan_vol);
-      var rPot   = anak('Potongan', r.potongan, r.potongan_vol);
+      rPokok += baris(ambil('Guru Al-Qur\'an', 'Guru Qur\'an', 'Guru Al Quran', 'Guru Quran'), 'Guru Al-Qur\'an');
+      rPokok += baris(ambil('Musyrif', 'Musrif', 'Musrif/fah'), 'Musyrif');
+      rPokok += baris(ambil('Gaji Pokok Laundry', 'Laundry'), 'Gaji Pokok Laundry');
+      rPokok += baris(ambil('Pengabdian'), 'Pengabdian');
+      rPokok += sisaGrup('A');
+
+      var jab = String(slip.jabatan || '').trim();
+      var rTunj = baris(ambil('Kehadiran'), 'Kehadiran')
+        + baris(ambil('Pendidikan', 'Tunjangan Pendidikan'), 'Tunjangan Pendidikan')
+        + anak('Tunjangan Jabatan' + (jab ? ' \u2014 ' + jab : ''), r.tunjangan, r.tunjangan_vol)
+        + baris(ambil('Keluarga', 'Tunjangan Keluarga'), 'Tunjangan Keluarga')
+        + baris(ambil('Masa Kerja', 'Tunjangan Masa Kerja'), 'Tunjangan Masa Kerja')
+        + baris(ambil('Wali Kelas'), 'Tunjangan Wali Kelas')
+        + baris(ambil('Murabi'), 'Tunjangan Murabi');
+      rTunj += sisaGrup('B');
+
+      var rIns = '', totalIns = 0;
+      rinci.forEach(function (e, i) {
+        if (sudah[i]) { return; }
+        sudah[i] = true;
+        rIns += anak(e.nama || 'Insentif', e.nominal, e.volume);
+        totalIns += jmlKomp(e.nominal, e.volume);
+      });
+      if (!rinci.length) {
+        rIns = anak('Insentif', r.insentif, 0);
+        totalIns = Number(r.insentif) || 0;
+      }
+
+      var potNama = String(r.potongan_jenis || '').trim() || 'Potongan';
+      var potJml  = jmlKomp(r.potongan, r.potongan_vol);
+      var rPot    = anak(potNama, r.potongan, r.potongan_vol);
       var hari = '';
       try { hari = new Date(slip.tanggal + 'T00:00:00').toLocaleDateString('id-ID', { weekday: 'long' }); } catch (e) {}
       var ket = [slip.akun, slip.sumber_dana].filter(Boolean).join(' ← ');
@@ -281,10 +353,11 @@
           '</tr></thead>' +
           '<tbody>' +
             grup('A', 'Gaji Pokok', rPokok) +
-            grup('B', 'Tunjangan', rTunj) +
-            (rinciIns ? '<tr class="bk-grp"><td class="num"><strong>C</strong></td><td colspan="4"><strong>Insentif</strong></td></tr>' + rinciIns +
-              '<tr class="bk-sub"><td></td><td colspan="3"><strong>Total Insentif</strong></td><td class="num"><strong>' + kw(totalIns) + '</strong></td></tr>' : '') +
+            grup('B', jab ? 'Tunjangan \u2014 ' + jab : 'Tunjangan', rTunj) +
+            (rIns ? '<tr class="bk-grp"><td class="num"><strong>C</strong></td><td colspan="4"><strong>Insentif Lainnya</strong></td></tr>' +
+              rIns + sub('Total Insentif sebelum potongan', totalIns) : '') +
             grup('D', 'Potongan', rPot) +
+            (rIns ? sub('Total Insentif setelah potongan', totalIns - potJml) : '') +
             '<tr class="bk-total"><td></td><td colspan="3"><strong>Jumlah terima</strong></td><td class="num"><strong>' + kw(r.total) + '</strong></td></tr>' +
           '</tbody>' +
         '</table>';

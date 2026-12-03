@@ -363,6 +363,15 @@ td.actions { text-align: right; }
 }
 .field textarea { resize: vertical; min-height: 70px; }
 .field .hint { font-size: 11px; color: var(--muted); }
+/* input/select yang duduk langsung di dalam <td> (tidak dibungkus .field) —
+   tanpa atur ini latar putih bawaan browser menabrak tema dark gold */
+table input:not([type="checkbox"]):not([type="radio"]),
+table select {
+  padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); color: var(--text); outline: none; width: 100%;
+}
+table input:not([type="checkbox"]):not([type="radio"]):focus,
+table select:focus { border-color: var(--green-500); box-shadow: 0 0 0 3px rgba(232,185,58,.28); }
 
 .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 16px; }
 .filters .field { min-width: 140px; }
@@ -906,6 +915,14 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
   border: 1.5px dashed var(--border); border-radius: 12px; background: var(--surface-2);
 }
 .bukti-box[hidden] { display: none; }
+/* foto bukti transfer kini sejajar baris form — di samping kolom Nominal */
+.entry-grid.entry-row > .bukti-inline {
+  grid-column: span 2; align-self: end; min-width: 0;
+  margin-top: 0; padding: 10px 12px;
+}
+.entry-grid.entry-row > .bukti-inline .bukti-head { margin-bottom: 6px; }
+.entry-grid.entry-row > .bukti-inline .hint { font-size: 11.5px; }
+.entry-grid.entry-row > .bukti-inline .up-prev { max-height: 62px; max-width: 118px; }
 .bukti-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 9px; }
 .bukti-head strong { font-size: 13px; }
 .bukti-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
