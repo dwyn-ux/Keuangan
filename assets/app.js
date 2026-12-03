@@ -3779,7 +3779,7 @@ function selKelompok(sel) {
     + extra.join('');
 }
 
-/** Link halaman tanda tangan slip gaji (slip.html — tanpa login) */
+/** Link halaman pengesahan tanda tangan gaji (slip.html — kop + blok ttd saja, tanpa login) */
 function slipTautan(id, gid) {
   const base = String(location.href).split('#')[0].split('?')[0].replace(/[^/]*$/, '');
   return base + 'slip.html?id=' + encodeURIComponent(id) + '&g=' + encodeURIComponent(gid);
@@ -8038,20 +8038,25 @@ async function lapJurnalUmum(dari, sampai, set) {
   let tMasuk = 0, tKeluar = 0;
   periode.forEach(x => {
     const n = Number(x.nominal) || 0;
-    if (x.arah === 'keluar') { tKeluar += n; return; }
-    tMasuk += n;
+    const keluar = x.arah === 'keluar';
+    if (keluar) { tKeluar += n; } else { tMasuk += n; }
     const jt = String(x.jenis_transaksi || '');
-    if (chM[jt] !== undefined) { chM[jt] += n; }
+    /* kanal bank = perubahan bersih periode (masuk − keluar) supaya konsisten dengan kolom kanal rincian */
+    if (chM[jt] !== undefined) { chM[jt] += keluar ? -n : n; }
   });
-  const cashM = tMasuk - (chM.BRI + chM.BSI + chM.BPD);
+  /* Cash = seluruh transaksi di luar tiga kanal bank (jenis selalu Cas/BRI/BSI/BPD), sehingga
+     BRI + BSI + BPD + Cash = Pemasukan − Pengeluaran = Saldo Akhir − Saldo Awal */
+  const cashM = (tMasuk - tKeluar) - (chM.BRI + chM.BSI + chM.BPD);
   const saldoAkhir = saldoAwal + tMasuk - tKeluar;
   let run = saldoAwal;
   const baris = periode.map(x => {
     const n = Number(x.nominal) || 0;
     run += (x.arah === 'keluar' ? -n : n);
     const jt = String(x.jenis_transaksi || '');
+    const kanal = (jt === 'BRI' || jt === 'BSI' || jt === 'BPD') ? jt : 'Cas';
     const kol = { BRI: '', BSI: '', BPD: '', Cas: '' };
-    if (kol[jt] !== undefined) { kol[jt] = lp2(n); }
+    /* nilai keluar minus pada kolom kanalnya — jumlah tiap kolom kanal = nilai ringkas kanal */
+    kol[kanal] = lp2(x.arah === 'keluar' ? -n : n);
     const no = x.arah === 'keluar' ? (x.no_bkk || '') : (x.no_bkm || '');
     const ket = x.label_tagihan || x.keterangan || [x.nama, x.akun].filter(Boolean).join(' — ') || '–';
     return `<tr>
@@ -8077,7 +8082,8 @@ async function lapJurnalUmum(dari, sampai, set) {
     <tbody><tr class="buka"><td colspan="9">Saldo Awal Periode</td><td class="n">${lp2(saldoAwal)}</td></tr>
     ${baris || `<tr><td colspan="10" class="kosong">Tidak ada transaksi pada periode ini.</td></tr>`}</tbody>
     <tfoot><tr class="tot"><td colspan="7">Total Periode</td><td class="n">${lp2(tMasuk)}</td><td class="n">${lp2(tKeluar)}</td><td class="n">${lp2(saldoAkhir)}</td></tr></tfoot></table>`;
-  bukaCetakLaporan({ set, judul: 'JURNAL UMUM', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai });
+  bukaCetakLaporan({ set, judul: 'JURNAL UMUM', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
+    catatan: 'Kolom kanal pada ringkas = perubahan bersih tiap kanal (masuk − keluar), jadi BRI + BSI + BPD + Cash = Pemasukan − Pengeluaran = Saldo Akhir − Saldo Awal · pada rincian, transaksi keluar bernilai minus pada kolom kanalnya sehingga jumlah tiap kolom kanal sama dengan nilai ringkasnya.' });
 }
 
 /* ---------- 5. REKAP PEMBAYARAN SANTRI — santri × jenis iuran ---------- */
