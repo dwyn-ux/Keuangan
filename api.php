@@ -1453,7 +1453,8 @@ if ($p === 'akun') {
             } else {
                 $lbl   = jurnal_label_full($db, $j);
                 $pnh   = trim((string)($j['nama'] ?? ''));
-                $db['transaksi'][$i]['keterangan'] = (string)($j['no_bkm'] ?? '') . ' • ' . $pnh . ($lbl !== '' ? ' • ' . $lbl : '');
+                $ketR  = trim((string)($j['keterangan'] ?? ''));
+                $db['transaksi'][$i]['keterangan'] = (string)($j['no_bkm'] ?? '') . ' • ' . $pnh . ($lbl !== '' ? ' • ' . $lbl : '') . ($ketR !== '' ? ' • ' . $ketR : '');
             }
         }
     };
@@ -2070,7 +2071,7 @@ if ($p === 'jurnal') {
                     'jenis'       => 'masuk',
                     'kategori_id' => $kat['id'],
                     'jumlah'      => $bayar,
-                    'keterangan'  => $noBkm . ' • ' . $nama . ($label !== '' ? ' • ' . $label : ''),
+                    'keterangan'  => $noBkm . ' • ' . $nama . ($label !== '' ? ' • ' . $label : '') . ($ket !== '' ? ' • ' . $ket : ''),
                     'ref'         => $j['id'],
                     'ref_tipe'    => 'jurnal',
                     'dibuat'      => date('c'),
@@ -2109,7 +2110,7 @@ if ($p === 'jurnal') {
                     'jenis'       => 'masuk',
                     'kategori_id' => $kat['id'],
                     'jumlah'      => $k['nominal'],
-                    'keterangan'  => $noBkm . ' • ' . $nama . ' • Setor ' . $k['akun'],
+                    'keterangan'  => $noBkm . ' • ' . $nama . ' • Setor ' . $k['akun'] . ($ket !== '' ? ' • ' . $ket : ''),
                     'ref'         => $j['id'],
                     'ref_tipe'    => 'jurnal',
                     'dibuat'      => date('c'),
@@ -2167,7 +2168,7 @@ if ($p === 'jurnal') {
             $db['jurnal'][] = $j;
 
             $kat = kategori_jurnal($db);
-            $kt  = $noBkm . ' • ' . $nama . ($label !== '' ? ' • ' . $label : '');
+            $kt  = $noBkm . ' • ' . $nama . ($label !== '' ? ' • ' . $label : '') . ($ket !== '' ? ' • ' . $ket : '');
             $db['transaksi'][] = [
                 'id'          => uid($db, 'transaksi'),
                 'tanggal'     => $tanggal,
@@ -2388,7 +2389,8 @@ if ($p === 'jurnal') {
                     $ket = trim((string)($j['keterangan'] ?? ''));
                     $db['transaksi'][$i]['keterangan'] = $kt . ($pnh !== '' ? ' • ' . $pnh : '') . ($ket !== '' ? ' • ' . $ket : '');
                 } else {
-                    $db['transaksi'][$i]['keterangan'] = $j['no_bkm'] . ' • ' . $nama . ($label !== '' ? ' • ' . $label : '');
+                    $ketM = trim((string)($j['keterangan'] ?? ''));
+                    $db['transaksi'][$i]['keterangan'] = $j['no_bkm'] . ' • ' . $nama . ($label !== '' ? ' • ' . $label : '') . ($ketM !== '' ? ' • ' . $ketM : '');
                 }
                 $db['transaksi'][$i]['tanggal'] = $tanggal;
                 $db['transaksi'][$i]['jumlah']  = $nominal;

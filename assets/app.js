@@ -1208,6 +1208,7 @@ async function pageJurnal() {
             <option>Cas</option><option>BRI</option><option>BSI</option><option>BPD</option>
           </select></div>
           <div class="field"><label>Nominal (Rp)</label><input type="number" id="j-nom" min="1" step="1000" placeholder="0"></div>
+          <div class="field grow"><label>Keterangan</label><input id="j-ket" placeholder="mis. Setoran infak masjid (opsional) — tampil di daftar, kwitansi & laporan"></div>
           <div class="bukti-box bukti-inline" id="j-bukti-transfer" hidden>
             <div class="bukti-head"><strong>📷 Foto Bukti Transfer</strong><span class="hint">tampil di kwitansi BKM — pratinjau (klik foto untuk memperbesar), cetak &amp; PNG</span></div>
             <div class="upload-row">
@@ -1338,7 +1339,7 @@ async function pageJurnal() {
               <td class="nowrap"><strong>${esc(j.no_bkm)}</strong></td>
               <td>${esc(j.nama)}</td>
               <td>${esc(j.kelas || '-')}</td>
-              <td>${j.label_tagihan ? esc(j.label_tagihan) : '<span class="muted">Tanpa tagihan</span>'}</td>
+              <td>${j.label_tagihan ? esc(j.label_tagihan) : '<span class="muted">Tanpa tagihan</span>'}${j.keterangan ? `<br><small class="muted">💬 ${esc(j.keterangan)}</small>` : ''}</td>
               <td>${j.akun ? esc(j.akun) : '<span class="muted">—</span>'}</td>
               <td>${badgeJenis(j.jenis_transaksi)}${j.bukti_transfer ? ' <span class="bukti-mark" title="Ada foto bukti transfer">📷</span>' : ''}</td>
               <td class="num pos">${fmt(j.nominal)}</td>
@@ -1778,6 +1779,7 @@ async function pageJurnal() {
         nama,
         santri_id: cocok ? cocok.id : '',
         kelas: $('#j-kelas').value.trim(),
+        keterangan: $('#j-ket').value.trim(),
         jenis_transaksi: $('#j-jenis').value
       };
       const tunggal = Object.assign({}, base, {
@@ -2068,6 +2070,7 @@ function jurnalIsiForm(j) {
   jurnalToggleKreditur();
   if (!JCUR && j.tagihan_jenis) { /* mode manual: biarkan */ }
   $('#j-nom').value = j.nominal;
+  $('#j-ket').value = j.keterangan || '';
   buktiPreview('j-bt-prev', 'j-bt-del', j.bukti_transfer || '');
   buktiTampilTransfer();
   $('#j-entry').textContent = '💾 Update';
