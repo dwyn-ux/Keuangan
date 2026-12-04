@@ -3503,8 +3503,8 @@ function gaji_siapkan(array $db, array $items): array {
 
 /** Pecah 1 orang jadi beberapa baris jurnal — 1 baris per akun pemasukan.
  *  pokok+tunjangan → sumber dana batch; tiap rincian insentif → akun pemasukan jenisnya
- *  (kosong → sumber dana); potongan dikeluarkan dari sumber dana dulu, bila kurang
- *  dari grup insentif terbesar (semua grup dijaga ≥ 0, Σ = total orang). */
+ *  (kosong → sumber dana). Nominal memakai angka SEBELUM potongan (gross) — potongan
+ *  TIDAK dijurnalkan (hanya tampil di slip & rincian periode); Σ = total sebelum potongan. */
 function gaji_grup_jurnal(array $db, array $rowP, string $sumber): array {
     $grup = [];
     foreach ($rowP['insentif_rinci'] ?? [] as $e) {
@@ -3517,22 +3517,6 @@ function gaji_grup_jurnal(array $db, array $rowP, string $sumber): array {
            + gaji_jumlah((float)($rowP['gaji_pokok_sma'] ?? 0), (float)($rowP['gaji_pokok_sma_vol'] ?? 0))
            + gaji_jumlah((float)$rowP['tunjangan'], (float)$rowP['tunjangan_vol']);
     $grup[$sumber] = ($grup[$sumber] ?? 0.0) + $dasar;
-
-    $sisa = gaji_jumlah((float)$rowP['potongan'], (float)$rowP['potongan_vol']);
-    if ($sisa > 0) {
-        $urut = [];
-        foreach ($grup as $src => $n) { if ($src !== $sumber && $n > 0) { $urut[$src] = $n; } }
-        arsort($urut);
-        $kand = [];
-        if (($grup[$sumber] ?? 0) > 0) { $kand[$sumber] = $grup[$sumber]; }
-        foreach ($urut as $src => $n) { $kand[$src] = $n; }
-        foreach ($kand as $src => $n) {
-            if ($sisa <= 0) { break; }
-            $potong = min($n, $sisa);
-            $grup[$src] = ($grup[$src] ?? 0.0) - $potong;
-            $sisa -= $potong;
-        }
-    }
 
     $out = [];
     foreach ($grup as $src => $n) {
