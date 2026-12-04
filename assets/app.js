@@ -6299,6 +6299,7 @@ async function pageGaji() {
         <button class="btn btn-sm" data-gj-pdf="${esc(b.id)}" title="Unduh PDF rincian gaji — 1 baris per guru">⬇</button>
         <button class="btn btn-sm" data-gj-kirim="${esc(b.id)}" title="Kirim seluruh slip periode ini ke WhatsApp secara kumulatif">📱</button>
         <button class="btn btn-sm" data-gj-salin="${esc(b.id)}" title="Salin isi periode ini ke form bayar bulan berikutnya">📋</button>
+        ${draf ? '' : `<button class="btn btn-sm" data-gj-jurnal="${esc(b.id)}" title="Samakan jurnal kas dengan angka sebelum potongan — slip, tanda tangan &amp; WA tetap">🔁</button>`}
         <button class="btn btn-sm" data-gj-hapus="${esc(b.id)}">🗑️</button>
       </td>
     </tr>`; }).join('');
@@ -6579,6 +6580,10 @@ async function pageGaji() {
       if (b) { kirimSemuaSlip(b, el); }
     };
   });
+  /* perbarui jurnal kas batch lunas → angka sebelum potongan (slip & ttd tak tersentuh) */
+  $$('[data-gj-jurnal]').forEach(el => {
+    el.onclick = () => modalUpdateJurnal(el.dataset.gjJurnal);
+  });
   $$('[data-gj-hapus]').forEach(el => {
     el.onclick = async () => {
       const b = GJ.list.find(x => x.id === el.dataset.gjHapus);
@@ -6591,6 +6596,35 @@ async function pageGaji() {
       pageGaji();
     };
   });
+}
+
+/* Perbarui jurnal kas batch LUNAS → angka sebelum potongan (gross).
+   Slip (termasuk sudah ditandatangani), riwayat WhatsApp, No. BKK & total periode
+   TIDAK berubah — hanya baris jurnal/transaksi yang disamakan. Idempoten. */
+function modalUpdateJurnal(id) {
+  const b = GJ.list.find(x => String(x.id) === String(id));
+  const label = b ? `${periodeLabel(b.periode)}${b.no_bkk ? ' — ' + b.no_bkk : ''}` : id;
+  openModal('🔁 Perbarui Jurnal Kas — ' + esc(label), `
+    <p style="margin-bottom:10px">Baris <strong>jurnal kas keluar</strong> periode ini akan disamakan dengan aturan baru —
+    <strong>angka sebelum potongan (gross)</strong>: gaji pokok + tunjangan + seluruh insentif utuh, potongan tidak dijurnalkan.</p>
+    <p class="hint" style="margin-bottom:10px">✅ <strong>TIDAK berubah:</strong> slip gaji (termasuk yang sudah ditandatangani), riwayat WhatsApp,
+    No. BKK, tanggal, dan total per periode (tetap setelah potongan).</p>
+    <p class="hint">Baris yang sudah benar dibiarkan — aman dijalankan berulang.</p>`,
+    `<button class="btn btn-primary" id="uj-go">🔁 Perbarui Jurnal</button>
+     <button class="btn" onclick="closeModal()">Batal</button>`, 560);
+  $('#uj-go').onclick = async () => {
+    const btn = $('#uj-go'); btn.disabled = true; btn.textContent = '⏳ Memperbarui…';
+    try {
+      const r = await API.post('/api/gaji?id=' + encodeURIComponent(id), { act: 'update-jurnal' });
+      closeModal();
+      if (!r.ubah && !r.tambah) { toast(r.pesan || 'Jurnal sudah sesuai — tidak ada perubahan'); return; }
+      toast(r.pesan || 'Jurnal diperbarui');
+      openModal('✔ Jurnal Diperbarui — ' + esc(label), `
+        <p class="hint" style="margin-bottom:8px"><strong>${r.ubah}</strong> baris diubah${r.tambah ? `, <strong>${r.tambah}</strong> baris ditambah` : ''}${r.lewati ? ` — ${r.lewati} dilewati (tanpa grup)` : ''}. Slip, tanda tangan &amp; WA tidak tersentuh.</p>
+        <div style="max-height:50vh;overflow:auto;font-size:13px;line-height:1.7">${(r.detail || []).map(d => '• ' + esc(d)).join('<br>')}</div>`,
+        `<button class="btn btn-primary" onclick="closeModal()">Tutup</button>`, 640);
+    } catch (e) { closeModal(); toast(e.message, 'error'); }
+  };
 }
 
 /* Pesan WhatsApp Surat Tagihan — inti surat ringkas: tanpa KOP & tanda tangan,

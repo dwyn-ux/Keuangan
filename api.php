@@ -3557,6 +3557,141 @@ function gaji_baris(array $rowP, array $jurnalIds): array {
     ];
 }
 
+/** Samakan jurnal kas keluar satu batch LUNAS dengan gaji_grup_jurnal (aturan baru:
+ *  nominal SEBELUM potongan). UPDATE baris lama (transaksi kas ikut sinkron) + INSERT
+ *  grup yang tak punya baris (dulu habis terpotong) + perbarui jurnal_ids (buang id
+ *  mati, catat id baru). Slip, tanda tangan, WA, items[].total & batch.total tidak
+ *  disentuh; idempoten (ulang → 0 perubahan). Mengubah $db — pemanggil wajib db_save. */
+function gaji_jurnal_ke_gross(array &$db, string $idB): array {
+    $idx = null;
+    foreach ((isset($db['gaji']) && is_array($db['gaji']) ? $db['gaji'] : []) as $iB => $bX) {
+        if ((string)($bX['id'] ?? '') === $idB) { $idx = $iB; break; }
+    }
+    if ($idx === null) { fail('Pembayaran gaji tidak ditemukan', 404); }
+    $b = $db['gaji'][$idx];
+    if ((string)($b['status'] ?? '') !== 'lunas') { fail('Hanya periode LUNAS yang jurnalnya bisa diperbarui', 409); }
+    $noBkk = trim((string)($b['no_bkk'] ?? ''));
+    if ($noBkk === '') { fail('Batch ini belum punya nomor BKK', 409); }
+    $sumberBatch = (string)($b['sumber_dana'] ?? '');
+
+    $ubah = 0; $tambah = 0; $lewati = 0; $detail = [];
+    foreach ((isset($b['items']) && is_array($b['items']) ? $b['items'] : []) as $ii => $it) {
+        if (!is_array($it)) { continue; }
+
+        /* grup gross aturan baru — potongan tidak dipotong dari grup mana pun */
+        $grup = [];
+        foreach (gaji_grup_jurnal($db, $it, $sumberBatch) as $gr) {
+            $grup[(string)$gr['sumber']] = (float)$gr['nominal'];
+        }
+
+        /* baris jurnal lama milik orang ini */
+        $idsAsli = [];
+        if (isset($it['jurnal_ids']) && is_array($it['jurnal_ids'])) { $idsAsli = $it['jurnal_ids']; }
+        elseif (trim((string)($it['jurnal_id'] ?? '')) !== '') { $idsAsli = [(string)$it['jurnal_id']]; }
+        $idxLama = []; $idsHidup = [];
+        foreach ($idsAsli as $jid) {
+            $jid = trim((string)$jid);
+            if ($jid === '') { continue; }
+            $jIdx = null;
+            foreach ($db['jurnal'] as $kj => $jx) {
+                if ((string)($jx['id'] ?? '') === $jid) { $jIdx = $kj; break; }
+            }
+            if ($jIdx === null) { continue; }           // id mati → dibuang
+            $accL = (string)($db['jurnal'][$jIdx]['sumber_dana'] ?? '');
+            if (isset($idxLama[$accL])) { continue; }
+            $idxLama[$accL] = $jIdx;
+            $idsHidup[] = $jid;
+        }
+        if (!$idsHidup) {   /* data sangat lama tanpa jurnal_ids → cocok no_bkk + dibayarkan */
+            $namaCari = trim((string)($it['nama'] ?? ''));
+            foreach ($db['jurnal'] as $kj => $jx) {
+                if ((string)($jx['arah'] ?? '') !== 'keluar' || (string)($jx['no_bkk'] ?? '') !== $noBkk) { continue; }
+                if (trim((string)($jx['dibayarkan'] ?? '')) !== $namaCari) { continue; }
+                $accL = (string)($db['jurnal'][$kj]['sumber_dana'] ?? '');
+                if (isset($idxLama[$accL])) { continue; }
+                $idxLama[$accL] = $kj;
+                $idsHidup[] = (string)$db['jurnal'][$kj]['id'];
+            }
+        }
+
+        $aksi = []; $idsBaru = [];
+        foreach ($grup as $acc => $nom) {
+            if (isset($idxLama[$acc])) {
+                $jIdx = $idxLama[$acc];
+                $lama = (float)$db['jurnal'][$jIdx]['nominal'];
+                if (abs($lama - $nom) > 0.004) {
+                    $aksi[] = 'ubah ' . $acc . ': ' . number_format($lama, 2, ',', '.') . ' → ' . number_format($nom, 2, ',', '.');
+                    $ubah++;
+                    $db['jurnal'][$jIdx]['nominal'] = $nom;
+                    /* sinkron transaksi kas terkait — sama dengan PUT p=jurnal */
+                    $jRef  = (string)$db['jurnal'][$jIdx]['id'];
+                    $namaJ = trim((string)($db['jurnal'][$jIdx]['nama'] ?? ''));
+                    $ketJ  = (string)($db['jurnal'][$jIdx]['keterangan'] ?? '');
+                    $akunJ = (string)($db['jurnal'][$jIdx]['akun'] ?? '');
+                    $kt = $noBkk . ' • ' . $akunJ . ' ← ' . $acc
+                        . ($namaJ !== '' ? ' • ' . $namaJ : '')
+                        . ($ketJ !== '' ? ' • ' . $ketJ : '');
+                    foreach ($db['transaksi'] as $ti => $t) {
+                        if ((string)($t['ref'] ?? '') === $jRef && (string)($t['ref_tipe'] ?? '') === 'jurnal') {
+                            $db['transaksi'][$ti]['keterangan'] = $kt;
+                            $db['transaksi'][$ti]['jumlah'] = $nom;
+                            break;
+                        }
+                    }
+                }
+                unset($idxLama[$acc]);
+            } else {
+                $aksi[] = 'tambah ' . $acc . ': ' . number_format($nom, 2, ',', '.');
+                $tambah++;
+                $nid = uid($db, 'jurnal');
+                $db['jurnal'][] = [
+                    'id'              => $nid,
+                    'tanggal'         => (string)($b['tanggal'] ?? ''),
+                    'no_bkk'          => $noBkk,
+                    'arah'            => 'keluar',
+                    'santri_id'       => '',
+                    'nama'            => (string)($it['nama'] ?? ''),
+                    'kelas'           => '-',
+                    'jenis_transaksi' => (string)($b['jenis_transaksi'] ?? 'Cas'),
+                    'tagihan_jenis'   => '',
+                    'akun'            => (string)($b['akun'] ?? ''),
+                    'sumber_dana'     => $acc,
+                    'nominal'         => $nom,
+                    'keterangan'      => (string)($b['keterangan'] ?? ''),
+                    'dibayarkan'      => (string)($it['nama'] ?? ''),
+                    'dibuat'          => date('c'),
+                ];
+                $db['transaksi'][] = [
+                    'id'          => uid($db, 'transaksi'),
+                    'tanggal'     => (string)($b['tanggal'] ?? ''),
+                    'jenis'       => 'keluar',
+                    'kategori_id' => kategori_jurnal_keluar($db)['id'],
+                    'jumlah'      => $nom,
+                    'keterangan'  => $noBkk . ' • ' . (string)($b['akun'] ?? '') . ' ← ' . $acc
+                        . ' • ' . (string)($it['nama'] ?? '') . ' • ' . (string)($b['keterangan'] ?? ''),
+                    'ref'         => $nid,
+                    'ref_tipe'    => 'jurnal',
+                    'dibuat'      => date('c'),
+                ];
+                $idsBaru[] = $nid;
+            }
+        }
+
+        foreach ($idxLama as $acc => $jIdx) {   /* mustahil menurut rumus — data disunting manual */
+            $aksi[] = 'LEWATI (tidak ada grup) ' . $acc . ': ' . number_format((float)$db['jurnal'][$jIdx]['nominal'], 2, ',', '.');
+            $lewati++;
+        }
+
+        $idsAkhir = array_merge($idsHidup, $idsBaru);
+        if ($idsAkhir !== $idsAsli) { $db['gaji'][$idx]['items'][$ii]['jurnal_ids'] = $idsAkhir; }
+        if ($aksi) {
+            $detail[] = trim((string)($b['periode'] ?? '')) . ' #' . ((int)$ii + 1) . ' '
+                . (string)($it['nama'] ?? '') . ': ' . implode('; ', $aksi);
+        }
+    }
+    return ['ubah' => $ubah, 'tambah' => $tambah, 'lewati' => $lewati, 'detail' => $detail];
+}
+
 /* =========================================================
  * PEMBAYARAN GAJI GURU & KARYAWAN — slip per orang + tanda tangan
  * GET    p=gaji                        daftar batch + setelan default (akun/sumber/jenis/ket)
@@ -3571,6 +3706,9 @@ function gaji_baris(array $rowP, array $jurnalIds): array {
  *      -> BAYAR: ambil nomor BKK + tulis jurnal kas keluar (finalize draf bila id dikirim)
  *      -> SATU nomor BKK utk semua baris; jurnal dipecah per akun pemasukan
  *      -> ditolak (409) bila periode sudah lunas / masih ada draf (tanpa id)
+ * POST   p=gaji&id=GAJ-… {act:'update-jurnal'}   batch LUNAS: samakan jurnal kas dgn
+ *      -> aturan baru (SEBELUM potongan) — UPDATE nominal + INSERT grup hilang; slip,
+ *         ttd, WA, No. BKK & total periode TIDAK disentuh; idempoten → {ubah, tambah, lewati, detail[]}
  * POST   p=gaji {act:'kirim-wa', id, gid, no_hp?, pesan, gambar}   slip JPG + link ttd → antre bot WA
  * POST   p=gaji&act=terima {id, gid, ttd}                          simpan tanda tangan (publik)
  * DELETE p=gaji&id=GAJ-00001          hapus batch — jurnal, transaksi & antrean ikut terhapus
@@ -3896,6 +4034,23 @@ if ($p === 'gaji') {
         $db['pengaturan']['gaji_ket']    = $h['keterangan'];
         db_save($db);
         out(['ok' => true, 'id' => $bIdNew, 'no_bkk' => $noBkk, 'status' => 'lunas', 'dibuat' => count($baris), 'total' => $total], 201);
+    }
+
+    /* ---------- perbarui jurnal kas batch LUNAS → angka SEBELUM potongan (gross) ----------
+     * Batch lama terjurnal menurut aturan lama (net) → disamakan dgn aturan baru TANPA
+     * menghapus batch: slip (termasuk sudah ttd), riwayat WA, No. BKK & total periode
+     * tetap; hanya baris jurnal/transaksi yang disamakan. Idempoten. */
+    if ($method === 'POST' && $actB === 'update-jurnal') {
+        $idU = ($id !== null && $id !== '') ? (string)$id : trim((string)($body['id'] ?? ''));
+        if ($idU === '') { fail('Id batch wajib diisi', 400); }
+        $hasil = gaji_jurnal_ke_gross($db, $idU);
+        db_save($db);
+        out(['ok' => true,
+             'ubah' => $hasil['ubah'], 'tambah' => $hasil['tambah'], 'lewati' => $hasil['lewati'],
+             'detail' => $hasil['detail'],
+             'pesan' => ($hasil['ubah'] + $hasil['tambah']) > 0
+                 ? 'Jurnal diperbarui: ' . $hasil['ubah'] . ' baris diubah, ' . $hasil['tambah'] . ' baris ditambah'
+                 : 'Jurnal sudah sesuai aturan baru — tidak ada perubahan']);
     }
 
     /* ---------- kirim slip gaji + link tanda tangan via WhatsApp ---------- */
