@@ -7854,6 +7854,21 @@ function lpPeriodeTeks(dari, sampai) {
   return 'PERIODE ' + tglPanjang(d) + ' – ' + tglPanjang(s);
 }
 
+/** keterangan transaksi format laporan cetak (Jurnal Umum & Buku Besar):
+ *  masuk  → "Pemasukan  {label_tagihan|keterangan|akun} {nama}"
+ *  keluar → "Pengeluaran {akun}  dari saldo {sumber_dana} ( {dibayarkan|label|keterangan} )" */
+function lpKetTransaksi(x) {
+  if (x.arah === 'keluar') {
+    const iso = String(x.dibayarkan || x.label_tagihan || x.keterangan || '').trim();
+    return 'Pengeluaran' + (x.akun ? ' ' + x.akun : '')
+      + (x.sumber_dana ? '  dari saldo ' + x.sumber_dana : '')
+      + (iso ? ' ( ' + iso + ' )' : '');
+  }
+  const kp = String(x.label_tagihan || x.keterangan || x.akun || '').trim();
+  const parts = [kp, String(x.nama || '').trim()].filter(Boolean);
+  return 'Pemasukan  ' + (parts.join(' ') || '–');
+}
+
 /** blok tanda tangan Mudir & Bendahara (kanan: kota + tanggal) */
 function lapTtd(set, tglTtd) {
   const kotaTgl = [set.kota, tglPanjang(tglTtd)].filter(Boolean).join(', ');
@@ -8001,40 +8016,50 @@ async function lapSaldo(dari, sampai, set) {
     chan[nm][jt] += (arah === 'masuk' ? 1 : -1) * (Number(x.nominal) || 0);
   });
   const z = (v) => (Number(v) ? lp0(v) : '0');
-  const t = { sa: 0, d: 0, k: 0, tot: 0, bri: 0, bsi: 0, bpd: 0, cash: 0, kk: 0 };
-  /* saldo uang saku / tabungan / tagihan lain = uang santri, BUKAN kas fisik →
-     kolom Cash 0, sisa (Total − tiga bank) pindah ke kolom Kas khusus supaya
-     BRI + BSI + BPD + Cash + Kas khusus = Total (baris Selisih = 0) */
+  /* dua bagian seperti format laporan:
+     atas  = akun biasa (pondok)                        → baris Total
+     bawah = kas khusus (uang saku / tabungan / tagihan lain — uang santri, BUKAN kas fisik)
+                                                       → baris Saldo = gabungan kedua bagian
+     kolom Cash = Total − tiga bank untuk SEMUA baris (kas khusus tidak punya kolom sendiri) */
   const KK_NAMA = ['Uang Saku', 'Tabungan', 'Tagihan Lain-lain'];
-  const baris = (sa.list || []).map((r, i) => {
+  const mkT = () => ({ sa: 0, d: 0, k: 0, tot: 0, bri: 0, bsi: 0, bpd: 0, cash: 0 });
+  const tA = mkT(), tB = mkT();
+  const barisA = [], barisB = [];
+  let no = 0;
+  (sa.list || []).forEach(r => {
     const c = chan[r.nama] || { BRI: 0, BSI: 0, BPD: 0 };
     const tot = Number(r.saldo_akhir) || 0;
     const bank = c.BRI + c.BSI + c.BPD;
+    const cash = tot - bank;
     const isKK = KK_NAMA.indexOf(String(r.nama)) >= 0;
-    const cash = isKK ? 0 : tot - bank;
-    const kkc  = isKK ? tot - bank : 0;
+    const t = isKK ? tB : tA;
     t.sa += Number(r.saldo_awal) || 0; t.d += Number(r.masuk) || 0; t.k += Number(r.keluar) || 0;
-    t.tot += tot; t.bri += c.BRI; t.bsi += c.BSI; t.bpd += c.BPD; t.cash += cash; t.kk += kkc;
-    return `<tr><td class="c">${i + 1}</td><td>${esc(r.nama)}</td>
+    t.tot += tot; t.bri += c.BRI; t.bsi += c.BSI; t.bpd += c.BPD; t.cash += cash;
+    no++;
+    (isKK ? barisB : barisA).push(`<tr><td class="c">${no}</td><td>${esc(r.nama)}</td>
       <td class="n">${z(r.saldo_awal)}</td><td class="n">${z(r.masuk)}</td><td class="n">${z(r.keluar)}</td><td class="n"><strong>${z(tot)}</strong></td>
-      <td class="n">${z(c.BRI)}</td><td class="n">${z(c.BSI)}</td><td class="n">${z(c.BPD)}</td><td class="n">${z(cash)}</td><td class="n">${z(kkc)}</td><td class="n">${z(tot)}</td></tr>`;
-  }).join('');
-  /* pembulatan ke rupiah — sisa floating point (≈1e-10) tidak boleh tampil */
-  const selisih = Math.round(t.tot - (t.bri + t.bsi + t.bpd + t.cash + t.kk));
+      <td class="n">${z(c.BRI)}</td><td class="n">${z(c.BSI)}</td><td class="n">${z(c.BPD)}</td><td class="n">${z(cash)}</td><td class="n">${z(tot)}</td></tr>`);
+  });
+  const rowTot = (label, t) => `<tr class="tot"><td></td><td>${label}</td>
+      <td class="n">${z(t.sa)}</td><td class="n">${z(t.d)}</td><td class="n">${z(t.k)}</td><td class="n"><strong>${z(t.tot)}</strong></td>
+      <td class="n">${z(t.bri)}</td><td class="n">${z(t.bsi)}</td><td class="n">${z(t.bpd)}</td><td class="n">${z(t.cash)}</td><td class="n">${z(t.tot)}</td></tr>`;
+  const isi = [];
+  if (barisA.length) { isi.push(barisA.join(''), rowTot('Total', tA)); }
+  if (barisB.length) {
+    isi.push(barisB.join(''));
+    const tG = mkT();
+    Object.keys(tG).forEach(k => { tG[k] = tA[k] + tB[k]; });
+    isi.push(rowTot('Saldo', tG));
+  }
   const body = `
     <table><thead><tr>
       <th class="c" style="width:30px">No</th><th>Keterangan</th>
       <th class="n">Saldo Awal</th><th class="n">Debet</th><th class="n">Kredit</th><th class="n">Total</th>
-      <th class="n">BRI</th><th class="n">BSI</th><th class="n">BPD</th><th class="n">Cash</th><th class="n">Kas khusus</th><th class="n">Total</th>
+      <th class="n">BRI</th><th class="n">BSI</th><th class="n">BPD</th><th class="n">Cash</th><th class="n">Total</th>
     </tr></thead>
-    <tbody>${baris || `<tr><td colspan="12" class="kosong">Tidak ada data saldo pada periode ini.</td></tr>`}</tbody>
-    <tfoot><tr class="tot"><td></td><td>Total</td>
-      <td class="n">${z(t.sa)}</td><td class="n">${z(t.d)}</td><td class="n">${z(t.k)}</td><td class="n"><strong>${z(t.tot)}</strong></td>
-      <td class="n">${z(t.bri)}</td><td class="n">${z(t.bsi)}</td><td class="n">${z(t.bpd)}</td><td class="n">${z(t.cash)}</td><td class="n">${z(t.kk)}</td><td class="n">${z(t.tot)}</td></tr>
-      <tr class="selisih ${selisih === 0 ? 'ok' : 'bad'}"><td></td><td>Selisih (Total − BRI − BSI − BPD − Cash − Kas khusus)</td>
-      <td colspan="9"></td><td class="n"><strong>${z(selisih)}</strong></td></tr></tfoot></table>`;
+    <tbody>${isi.join('') || `<tr><td colspan="11" class="kosong">Tidak ada data saldo pada periode ini.</td></tr>`}</tbody></table>`;
   bukaCetakLaporan({ set, judul: 'LAPORAN SALDO KEUANGAN', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
-    catatan: 'Kolom BRI/BSI/BPD/Cash = rincian saldo tiap kanal (Cash = Total − tiga bank); kolom Kas khusus = saldo uang saku, tabungan & tagihan lain (uang santri — bukan kas fisik), jadi BRI + BSI + BPD + Cash + Kas khusus = Total dan baris Selisih selalu 0 — dihitung dari seluruh transaksi s/d tanggal akhir periode.' });
+    catatan: 'Dua bagian: atas = akun biasa (pondok) diakhiri baris Total; bawah = kas khusus (uang saku, tabungan & tagihan lain — uang santri, bukan kas fisik) diakhiri baris Saldo (gabungan kedua bagian) · kolom Cash = Total − tiga bank · dihitung dari seluruh transaksi s/d tanggal akhir periode.' });
 }
 
 /* ---------- 3. LAPORAN SALDO HUTANG — per kreditur ---------- */
@@ -8110,7 +8135,7 @@ async function lapJurnalUmum(dari, sampai, set) {
     /* nilai keluar minus pada kolom kanalnya — jumlah tiap kolom kanal = nilai ringkas kanal */
     kol[kanal] = lp2(x.arah === 'keluar' ? -n : n);
     const no = x.arah === 'keluar' ? (x.no_bkk || '') : (x.no_bkm || '');
-    const ket = x.label_tagihan || x.keterangan || [x.nama, x.akun].filter(Boolean).join(' — ') || '–';
+    const ket = lpKetTransaksi(x);
     return `<tr>
       <td class="c nowrap">${tglLabel(x.tanggal)}</td>
       <td class="c">${esc(no || '–')}</td>
@@ -8198,7 +8223,7 @@ async function lapBukuBesar(dari, sampai, set) {
     gabung.forEach(({ x, t }) => {
       const n = Number(x.nominal) || 0;
       const no = x.arah === 'keluar' ? (x.no_bkk || '') : (x.no_bkm || '');
-      const ket = x.label_tagihan || x.keterangan || '–';
+      const ket = lpKetTransaksi(x);
       if (t === 'd') { run += n; tD += n; } else { run -= n; tK += n; }
       baris.push(`<tr><td class="c nowrap">${tglLabel(x.tanggal)}</td><td class="c">${esc(no || '–')}</td><td>${esc(ket)}</td>
         <td class="n">${t === 'd' ? lp2(n) : ''}</td><td class="n">${t === 'k' ? lp2(n) : ''}</td><td class="n">${lp2(run)}</td></tr>`);
@@ -8220,7 +8245,7 @@ async function lapBukuBesar(dari, sampai, set) {
     eD.forEach(x => {
       const n = Number(x.nominal) || 0;
       run += n; tD += n;
-      const ket = x.label_tagihan || x.keterangan || [x.sumber_dana].filter(Boolean).join(' ← ') || '–';
+      const ket = lpKetTransaksi(x);
       baris.push(`<tr><td class="c nowrap">${tglLabel(x.tanggal)}</td><td class="c">${esc(x.no_bkk || '–')}</td><td>${esc(ket)}</td>
         <td class="n">${lp2(n)}</td><td></td><td class="n">${lp2(run)}</td></tr>`);
     });
@@ -8413,7 +8438,7 @@ async function pageLaporanCetak() {
   const batches = (gj && gj.list) || [];
   const DAFTAR = [
     { id: 'keuangan', no: 1, ico: '📗', nama: 'Laporan Keuangan', desc: 'Pemasukan & pengeluaran per akun — Debet, Kredit, Saldo + total' },
-    { id: 'saldo', no: 2, ico: '📙', nama: 'Laporan Saldo', desc: 'Saldo awal, debet, kredit & saldo akhir tiap akun + rincian BRI/BSI/BPD/Cash/Kas khusus & baris Selisih' },
+    { id: 'saldo', no: 2, ico: '📙', nama: 'Laporan Saldo', desc: 'Dua bagian — akun biasa + baris Total, kas khusus + baris Saldo — saldo awal/debet/kredit/akhir + rincian BRI/BSI/BPD/Cash' },
     { id: 'hutang', no: 3, ico: '📘', nama: 'Laporan Saldo Hutang', desc: 'Saldo awal, angsuran, penambahan & saldo akhir tiap kreditur' },
     { id: 'jurnal', no: 4, ico: '📔', nama: 'Jurnal Umum', desc: 'Seluruh transaksi kas masuk & keluar — kolom kanal bank + Debet/Kredit/Saldo' },
     { id: 'rekap', no: 5, ico: '📋', nama: 'Rekap Pembayaran Santri', desc: 'Matriks santri × jenis iuran — nominal yang sudah dibayar' },
