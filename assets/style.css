@@ -861,9 +861,13 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
 .kw2-ttdline { min-height: 62px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1.5px solid var(--k-ink); padding-bottom: 4px; margin-top: 36px; }
 .kw2-ttd { max-height: 64px; max-width: 180px; object-fit: contain; display: block; }
 .kw2-cap { width: 124px; height: auto; opacity: .9; flex-shrink: 0; position: relative; left: 22px; margin-right: -14px; z-index: 1; }
-/* kwitansi penerimaan: cap ditumpuk tepat di atas tanda tangan bendahara */
+/* kwitansi penerimaan: cap ditumpuk di atas tanda tangan bendahara, digeser sedikit ke kiri */
 .kw-bkm .kw2-ttdrow { position: relative; }
-.kw-bkm .kw2-cap { position: absolute; right: 44px; bottom: 4px; left: auto; margin-right: 0; z-index: 2; }
+.kw-bkm .kw2-cap {
+  position: absolute; left: 50%; bottom: 16px; width: 126px; height: auto;
+  transform: translateX(-50%) translateX(-16px);
+  opacity: .92; z-index: 3; margin: 0; flex-shrink: 0; pointer-events: none;
+}
 .kw2-ttdcol strong { display: block; font-size: 13.5px; margin-top: 7px; }
 
 /* --- kolom bukti (foto) --- */
@@ -900,6 +904,132 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
 .kw2-sign.kw-sign-penerima .kw2-ttdcol { min-width: 160px; }
 .kw2-sign.kw-sign-penerima .kw2-ttdline { min-height: 54px; }
 .kw2-sign.kw-sign-penerima .kw2-ttd { max-height: 58px; max-width: 150px; }
+
+/* =========================================================
+   KWITANSI BKM — gaya klasik monokrom (bingkai ornamen)
+   ========================================================= */
+.kw-doc { display: block; background: #fff; }
+.kw-bkm.kw-klasik {
+  --k-h1: #111; --k-h2: #111; --k-soft: #fff; --k-hl: #fff;
+  --k-ink: #111; --k-ink2: #3c3c3c; --k-line: #111;
+  position: relative;
+  border: 3px solid #111; border-radius: 0;
+  box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 4px #111;
+  padding: 8px;                 /* beri ruang agar bingkai ganda tidak tertutup isi */
+  background: #fff; color: #111;
+}
+.kw-bkm.kw-klasik .kw2-head,
+.kw-bkm.kw-klasik .kw2-main,
+.kw-bkm.kw-klasik .kw2-side { position: relative; z-index: 1; }
+
+/* --- ornamen sudut --- */
+.kw2-orn {
+  position: absolute; width: 46px; height: 46px; z-index: 4; pointer-events: none;
+  background-repeat: no-repeat; background-size: 100% 100%;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><g fill='none' stroke='%23111' stroke-linecap='square'><path d='M6 62V24C6 14 14 6 24 6h34' stroke-width='2.6'/><path d='M14 62V28c0-7.7 6.3-14 14-14h32' stroke-width='1.2'/><path d='M6 44l12-12M6 55l23-23M29 6l12 12' stroke-width='1'/><path d='M24 24c6.6 0 12 5.4 12 12' stroke-width='1.1'/><path d='M40 6v10M6 40h10' stroke-width='1'/></g><path d='M24 15.5l4.5 4.5L24 24.5 19.5 20z' fill='%23111'/><path d='M15.5 24l4.5 4.5L15.5 33 11 28.5z' fill='%23111'/><circle cx='36' cy='36' r='3.2' fill='none' stroke='%23111' stroke-width='1.3'/></svg>");
+}
+.kw2-orn.tl { top: 9px; left: 9px; }
+.kw2-orn.tr { top: 9px; right: 9px; transform: scaleX(-1); }
+.kw2-orn.bl { bottom: 9px; left: 9px; transform: scaleY(-1); }
+.kw2-orn.br { bottom: 9px; right: 9px; transform: scale(-1, -1); }
+
+/* --- watermark geometris --- */
+.kw2-wm {
+  position: absolute; left: 50%; top: 48%; width: 260px; height: 260px;
+  transform: translate(-50%, -50%);
+  z-index: 0; opacity: .05; pointer-events: none;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'><g fill='none' stroke='%23000' stroke-width='2.4'><path d='M60 5 L79 24 L98 43 L117 60 L98 77 L79 96 L60 115 L41 96 L22 77 L3 60 L22 43 L41 24 Z'/><path d='M60 24 L77 41 L94 60 L77 79 L60 96 L43 79 L26 60 L43 41 Z'/><rect x='34' y='34' width='52' height='52' transform='rotate(45 60 60)'/><circle cx='60' cy='60' r='16'/></g></svg>") no-repeat center / contain;
+}
+
+/* --- kepala: putih, kop kiri, kotak nomor kanan --- */
+.kw-bkm .kw2-head { background: #fff; color: #111; box-shadow: none; border-bottom: 2px solid #111; padding: 13px 18px; gap: 13px; }
+.kw-bkm .kw2-logo { background: #fff; border: 1.5px solid #111; border-radius: 50%; color: #111; width: 52px; height: 52px; font-size: 14px; }
+.kw-bkm .kw2-kop span { color: #111; font-size: 13px; letter-spacing: .3px; }
+.kw-bkm .kw2-kop strong { color: #111; font-size: 23px; letter-spacing: .8px; }
+.kw-bkm .kw2-kop small { display: block; font-size: 10.5px; color: #333; margin-top: 3px; letter-spacing: .1px; }
+.kw-bkm .kw2-no { border: 1.5px solid #111; border-radius: 2px; background: #fff; padding: 6px 13px; margin-left: auto; }
+.kw-bkm .kw2-no span { color: #111; font-size: 12px; }
+.kw-bkm .kw2-no strong { color: #111; font-size: 18px; letter-spacing: .3px; }
+
+/* --- judul --- */
+.kw-bkm .kw2-judul-txt { color: #111; }
+.kw-bkm .kw2-judul-line { background: #111; }
+.kw-bkm .kw2-judul-line::after { background: #111; }
+.kw-bkm .kw2-judul-sub { color: #111; }
+
+/* --- judul section --- */
+.kw-bkm .kw2-sec { color: #111; letter-spacing: .4px; }
+.kw-bkm .kw2-sec::before { background: #111; }
+.kw-bkm .kw2-sec::after { background: #111; }
+
+/* --- blok info + garis pengisi --- */
+.kw-bkm .kw2-info { background: #fff; padding: 5px 0; margin-top: 2px; }
+.kw-bkm .kw2-info .k { color: #111; font-weight: 700; }
+.kw-bkm .kw2-info .v { color: #111; padding-right: 14px; }
+.kw-bkm .kw2-info .lw { display: flex; align-items: flex-end; gap: 7px; width: 100%; }
+.kw-bkm .kw2-info .lw .t { flex: 0 1 auto; min-width: 0; }
+.kw-bkm .kw2-info .lw .ld { flex: 1 1 auto; min-width: 16px; border-bottom: 1px solid #111; margin-bottom: 3px; }
+
+/* --- rincian + garis titik-titik --- */
+.kw-bkm .kw2-rinci td { border-bottom: none; padding: 5px 4px; }
+.kw-bkm .kw2-rinci .k { color: #111; width: auto; }
+.kw-bkm .kw2-rinci .lw { display: flex; align-items: flex-end; gap: 8px; width: 100%; }
+.kw-bkm .kw2-rinci .lw .t { flex: 0 1 auto; min-width: 0; }
+.kw-bkm .kw2-rinci .lw .ld { flex: 1 1 auto; min-width: 22px; border-bottom: 2px dotted #111; margin-bottom: 3px; }
+.kw-bkm .kw2-rinci .c, .kw-bkm .kw2-rinci .rp, .kw-bkm .kw2-rinci .n { color: #111; }
+
+/* --- baris Jumlah: kotak bergaris --- */
+.kw-bkm .kw2-rinci tr.kw2-jumlah td {
+  background: #fff; color: #111; font-weight: 800; padding: 8px 7px;
+  border-top: 2.5px solid #111; border-bottom: 2.5px solid #111;
+}
+.kw-bkm .kw2-rinci tr.kw2-jumlah td:first-child { border-left: 2.5px solid #111; }
+.kw-bkm .kw2-rinci tr.kw2-jumlah td:last-child { border-right: 2.5px solid #111; }
+.kw-bkm .kw2-rinci tr.kw2-jumlah .lw .ld { border-bottom: none; }
+.kw-bkm .kw2-rinci tr.kw2-jumlah .k, .kw-bkm .kw2-rinci tr.kw2-jumlah .n { font-size: 15px; }
+
+/* --- terbilang --- */
+.kw-bkm .kw2-terbilang span:first-child { color: #111; font-weight: 800; }
+.kw-bkm .kw2-terbilang em { color: #111; font-weight: 600; }
+
+/* --- band kekurangan --- */
+.kw-bkm .kw2-band { background: #111; color: #fff; }
+.kw-bkm .kw2-band2 { background: #fff; color: #111; border: 1.5px solid #111; border-top: none; }
+
+/* --- footer: kutipan kiri | tanda tangan kanan --- */
+.kw-bkm .kw2-quote { text-align: left; }
+.kw-bkm .kw2-ar2, .kw-bkm .kw2-id { color: #333; }
+.kw-bkm .kw2-sign { text-align: center; min-width: 234px; }
+.kw-bkm .kw2-ttdrow { justify-content: center; }
+.kw-bkm .kw2-ttdline { border-bottom-color: #111; }
+.kw-bkm .kw2-ttdcol strong { color: #111; }
+
+/* --- kolom bukti transfer --- */
+.kw-bkm .kw2-side { background: #fff; border-left: 1.5px solid #111; }
+.kw-bkm .kw2-side-title { color: #111; border-bottom: 1.5px solid #111; padding: 13px 8px 9px; letter-spacing: .3px; }
+.kw-bkm .kw2-side-body img { border: 1px solid #111; border-radius: 0; background: #fff; padding: 3px; }
+
+/* --- strip bawah (di luar bingkai) --- */
+.kw2-footbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 9px 6px 0; font-size: 12.5px; color: #111;
+}
+.kw2-fb-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.kw2-fb-brand img { width: 28px; height: 28px; object-fit: contain; flex-shrink: 0; }
+.kw2-fb-brand .fb-t { line-height: 1.25; }
+.kw2-fb-brand .fb-t b { font-weight: 800; }
+.kw2-fb-no { font-size: 12.5px; white-space: nowrap; }
+.kw2-fb-no b { font-weight: 800; }
+
+/* --- jarak aman ornamen sudut: kop, judul, tabel, kutipan & foto tidak menabrak sudut --- */
+.kw-bkm .kw2-head { padding: 16px 54px; }
+.kw-bkm .kw2-judul { padding: 16px 58px 0; }
+.kw-bkm .kw2-sec { padding: 10px 56px 8px; }
+.kw-bkm .kw2-info { width: calc(100% - 108px); margin: 2px 54px 0; }
+.kw-bkm .kw2-rinci { width: calc(100% - 108px); margin: 12px 54px 0; }
+.kw-bkm .kw2-terbilang { width: calc(100% - 108px); margin: 9px 54px 0; }
+.kw-bkm .kw2-foot { margin: 20px 54px 0; padding-bottom: 52px; }
+.kw-bkm .kw2-side-body { padding: 12px 14px 54px; }
 
 @media (max-width: 780px) {
   .kw2.kw-ada-side { grid-template-columns: minmax(0, 1fr); }
@@ -1252,6 +1382,11 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
   .kw-receipt { border: none; padding: 0; break-inside: avoid; }
   .kw2.receipt, .kw2 { break-inside: avoid; }
   .kw-receipt.kw2 { border: 2px solid var(--k-h1) !important; }
+  /* kwitansi BKM gaya klasik — bingkai ganda + ornamen tetap tercetak */
+  .kw-bkm.kw-klasik { border: 3px solid #111 !important; border-radius: 0 !important;
+    box-shadow: inset 0 0 0 3px #fff, inset 0 0 0 4px #111 !important; }
+  .kw-doc, .kw2-footbar { break-inside: avoid; }
+  .kw2-footbar { padding-top: 7px; }
   .kw-kop, .kw-receipt, .kw-line { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .kw-list { max-height: none !important; overflow: visible !important; }
   .card, .modal-body, .kw-print-area { overflow: hidden; }   /* amankan skala kwitansi agar tidak melebar ke halaman samping */
