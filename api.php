@@ -26,9 +26,20 @@ function gambar_v(string $p): string {
     $v = is_file($f) ? (int)@filemtime($f) : 0;
     return $v > 0 ? $p . '?v=' . $v : $p;
 }
+/** id laporan cetak-semua → field latar pemisah KHUSUS laporan itu (berbeda tiap laporan).
+    cover_pemisah tanpa akhiran = cadangan bila laporan tidak punya latar sendiri */
+function pemisah_lap(): array {
+    return ['keuangan', 'saldo', 'hutang', 'jpondok', 'jkhusus', 'rekap', 'besar', 'jmasuk', 'kmasuk', 'jkeluar', 'kkeluar', 'slip'];
+}
+/** seluruh field gambar cover cetak-semua (global + per-laporan) */
+function cover_lap(): array {
+    $f = ['cover_depan', 'cover_samping', 'cover_belakang', 'cover_pemisah'];
+    foreach (pemisah_lap() as $id) { $f[] = 'cover_pemisah_' . $id; }
+    return $f;
+}
 /** salinan pengaturan dgn gambar profil ber-versi utk respons API — nilai di db tetap polos */
 function pengaturan_versi(array $p): array {
-    foreach (['logo', 'ttd_mudir', 'ttd_bendahara', 'cap', 'cover_depan', 'cover_samping', 'cover_belakang', 'cover_pemisah'] as $g) {
+    foreach (array_merge(['logo', 'ttd_mudir', 'ttd_bendahara', 'cap'], cover_lap()) as $g) {
         if (!empty($p[$g]) && is_string($p[$g])) { $p[$g] = gambar_v($p[$g]); }
     }
     return $p;
@@ -1309,7 +1320,7 @@ if ($p === 'pengaturan') {
         }
         if (isset($body['saldo_awal'])) { $db['pengaturan']['saldo_awal'] = (float)$body['saldo_awal']; }
         /* hapus gambar: kirim field gambar (logo, ttd_mudir, ttd_bendahara, cap, cover_*) = '' — upload tak pernah mengirim nilai kosong */
-        foreach (['logo', 'ttd_mudir', 'ttd_bendahara', 'cap', 'cover_depan', 'cover_samping', 'cover_belakang', 'cover_pemisah'] as $g) {
+        foreach (array_merge(['logo', 'ttd_mudir', 'ttd_bendahara', 'cap'], cover_lap()) as $g) {
             if (array_key_exists($g, $body) && (string)$body[$g] === '' && (string)($db['pengaturan'][$g] ?? '') !== '') {
                 $db['pengaturan'][$g] = '';
                 foreach (['png', 'jpg', 'gif', 'webp', 'bmp', 'avif'] as $e) {
@@ -1318,9 +1329,9 @@ if ($p === 'pengaturan') {
                 }
             }
         }
-        /* upload gambar: logo, TTD mudir, TTD bendahara, cap & cover cetak-semua (data URI base64) */
-        $uploads = ['logo_b64' => 'logo', 'ttd_mudir_b64' => 'ttd_mudir', 'ttd_bendahara_b64' => 'ttd_bendahara', 'cap_b64' => 'cap',
-            'cover_depan_b64' => 'cover_depan', 'cover_samping_b64' => 'cover_samping', 'cover_belakang_b64' => 'cover_belakang', 'cover_pemisah_b64' => 'cover_pemisah'];
+        /* upload gambar: logo, TTD mudir, TTD bendahara, cap & cover cetak-semua — global + per-laporan (data URI base64) */
+        $uploads = ['logo_b64' => 'logo', 'ttd_mudir_b64' => 'ttd_mudir', 'ttd_bendahara_b64' => 'ttd_bendahara', 'cap_b64' => 'cap'];
+        foreach (cover_lap() as $g) { $uploads[$g . '_b64'] = $g; }
         foreach ($uploads as $field => $namaFile) {
             if (isset($body[$field]) && is_string($body[$field]) && $body[$field] !== '') {
                 $db['pengaturan'][$namaFile] = simpan_gambar($body[$field], $namaFile);

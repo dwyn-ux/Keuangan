@@ -4677,41 +4677,35 @@ function tungguGambar(doc, ms) {
   });
 }
 
-/** Paksa F4 portrait (210×330 mm) pada dokumen slip — 1 slip = tepat 1 halaman, tidak boleh lebih.
-    Ukur tinggi tiap .surat lalu pasang zoom agar TINGGI VISUAL-nya pas dengan tinggi isi halaman
-    (margin @page 0,5 cm atas+bawah → 320 mm). zoom mengubah tata letak sehingga pemisah halaman
-    ikut memakai ukuran hasil zoom — tinggi hasil zoom diukur ulang (bukan asumsi) karena zoom ikut
-    melebarkan tata letak isi; skala disempurnakan beberapa kali sampai benar-benar muat. Dipanggil
-    ulang saat beforeprint karena logo & gambar tanda tangan baru termuat sesudah halaman dibuka. */
+/** Muat pas F4 portrait (210×330 mm) pada dokumen slip — 1 slip = tepat 1 halaman penuh.
+    Algoritma sama dengan kwitansi 3/halaman: atur LEBAR tata letak (w0/s) lalu zoom s sehingga
+    tinggi & lebar VISUAL persis isi halaman (margin @page 0,5 cm → 320 mm). Akibatnya:
+    - slip kependekan → diperbesar sampai penuh (tidak menyisakan pita putih di bawah);
+    - slip kepanjangan → lebar tata letak dilebarkan dulu sehingga teks lebih renggang dan
+      penyusutan huruf jauh lebih kecil dari sekadar memperkecil seluruh halaman (tidak mengecil).
+    Dijalankan ulang saat beforeprint karena logo & gambar tanda tangan baru termuat sesudah
+    halaman dibuka; zoom mengubah tata letak sehingga pemisah halaman ikut mengikuti. */
 function pasangZoomSlip(doc) {
   const d = doc || document;
-  const w = d.defaultView || window;
   const MM = 96 / 25.4;
   const tinggiF4 = (330 - 10) * MM;
-  const tinggiEl = (el) => {
-    try { const r = el.getBoundingClientRect(); if (r && r.height) { return r.height; } } catch (e) {}
-    return el.offsetHeight || 0;
-  };
+  const sasaran = tinggiF4 - 0.5;              /* beri ruang sub-piksel supaya tidak lebih */
   try {
     [].slice.call(d.querySelectorAll('.surat')).forEach(el => {
       el.style.zoom = ''; el.style.transform = ''; el.style.marginBottom = '';
+      el.style.width = ''; el.style.maxWidth = '';
       if (!el.getClientRects().length) { return; }
-      const h0 = tinggiEl(el);
-      if (!h0 || h0 <= tinggiF4) { return; }        /* sudah muat — jangan disentuh */
-      const pakaiZoom = !!(w.CSS && w.CSS.supports && w.CSS.supports('zoom', '1'));
-      const sasaran = tinggiF4 - 0.5;              /* beri ruang sub-piksel supaya tidak lebih */
-      let s = sasaran / h0;
+      const w0 = el.getBoundingClientRect().width;
+      const h0 = el.getBoundingClientRect().height;
+      if (!w0 || !h0) { return; }
+      const pakaiZoom = !!(d.defaultView && d.defaultView.CSS && d.defaultView.CSS.supports && d.defaultView.CSS.supports('zoom', '1'));
+      const f = fitScan(el, w0, sasaran);
       if (pakaiZoom) {
-        for (let i = 0; i < 12 && s > 0.01; i++) {
-          el.style.zoom = s;
-          const vis = tinggiEl(el);
-          if (!isFinite(vis) || vis <= 0 || vis <= sasaran) { break; }
-          s = s * (sasaran / vis);                 /* zoom melebarkan isi → perkecil lagi */
-        }
+        el.style.zoom = f.s;
       } else {
-        el.style.transform = 'scale(' + s + ')';
+        el.style.transform = 'scale(' + f.s + ')';
         el.style.transformOrigin = 'top left';
-        el.style.marginBottom = (h0 * (s - 1)) + 'px';
+        el.style.marginBottom = (el.offsetHeight * (f.s - 1)) + 'px';
       }
     });
   } catch (e) {}
@@ -8018,6 +8012,13 @@ table.ringkas th, table.ringkas td { padding:3px 9px; }
 .ttd .ruang { height:50px; }
 .ttd .nama { font-weight:700; text-decoration:underline; }
 .catatan { margin-top:7px; font-size:9.5px; color:#475569; font-style:italic; }
+/* Jangan pisahkan Total (tfoot) dari tanda tangan: bila ttd tak muat di sisa halaman,
+   seluruh ekor (TOTAL + catatan + ttd) pindah bersama ke halaman baru — bukan ttd menyendiri.
+   Rantai avoid: break sebelum ttd → sebelum catatan → jatuh di peluang sebelum tfoot (auto). */
+tfoot { break-after: avoid; page-break-after: avoid; }
+tr.tot { break-after: avoid; page-break-after: avoid; }
+.catatan { break-before: avoid; page-break-before: avoid; }
+.ttd { break-before: avoid; page-break-before: avoid; }
 `;
 
 /** Isi satu laporan (kop + judul + periode + body + catatan + ttd) — dipakai cetak single & cetak semua.
@@ -8467,6 +8468,33 @@ const KW3_CSS = `
 @page { size: 215mm 330mm; margin: 0.5cm; }
 ${KW3_LAYOUT}`;
 
+/** Cari lebar tata letak W terbaik agar tinggi visual h(W)·(sw/W) mendekati tinggi slot sh.
+    Tinggi content berpangkat langkah (reflow baris) sehingga titik-tetap bisa berayun tanpa
+    pernah menyentuh target — pemindaian kasar lalu halus memilih galat terkecil; saat galat
+    positif (lebih tinggi = terpotong) & negatif (celah) sama besarnya, pilih celah — jangan
+    memotong konten. Mengembalikan { w, s } dengan s = sw/w agar LEBAR VISUAL persis sw. */
+function fitScan(el, sw, sh) {
+  el.style.maxWidth = 'none';
+  const wMin = Math.max(40, sw * 0.35), wMax = sw * 2.6;
+  const kasar = (wMax - wMin) / 240;
+  let best = { w: Math.round(sw), err: Infinity };
+  const uji = (w) => {
+    const wr = Math.round(w);
+    el.style.width = wr + 'px';
+    const h = el.offsetHeight;
+    if (!h) return;
+    const err = h * sw / wr - sh;
+    const ambil = Math.abs(err) < Math.abs(best.err)
+      || (Math.abs(Math.abs(err) - Math.abs(best.err)) < 0.01 && err < 0 && best.err > 0);
+    if (ambil) best = { w: wr, err };
+  };
+  for (let w = wMin; w <= wMax; w += kasar) uji(w);
+  const a = Math.max(wMin, best.w - kasar), b = Math.min(wMax, best.w + kasar);
+  for (let w = a; w <= b; w += 0.5) uji(w);
+  el.style.width = best.w + 'px';
+  return { w: best.w, s: sw / best.w };
+}
+
 /** Paksa muat 3 kwitansi tiap halaman: skala tiap kwitansi (transform) agar pas memenuhi slot-nya */
 function fitKwitansi3(doc) {
   try {
@@ -8478,15 +8506,8 @@ function fitKwitansi3(doc) {
       if (!sw || !sh) return;
       rc.style.transform = 'none';
       rc.style.width = sw + 'px';
-      let s = 1;
-      for (let i = 0; i < 4; i++) {
-        const h = rc.offsetHeight;
-        if (!h) break;
-        s = sh / h;
-        if (!isFinite(s) || s <= 0) break;
-        rc.style.width = Math.round(sw / s) + 'px';   /* lebar diperbesar dulu agar setelah diskalakan pas selebar halaman */
-        rc.style.transform = 'scale(' + s + ')';
-      }
+      const f = fitScan(rc, sw, sh);
+      rc.style.transform = 'scale(' + f.s + ')';
     });
   } catch (e) {}
 }
@@ -8599,8 +8620,7 @@ ${hal.join('\n')}
 const CSS_KITAB = `
 @page { size: 330mm 215mm; margin: 0.5cm; }
 @page kit-cover { size: 210mm 330mm; margin: 0; }
-@page kit-pmlp { size: 330mm 215mm; margin: 0; }
-@page kit-pmdok { size: 210mm 330mm; margin: 0; }
+@page kit-pem { size: 210mm 330mm; margin: 0; }
 @page kit-lp { size: 330mm 215mm; margin: 0.5cm; }
 @page kit-dok { size: 215mm 330mm; margin: 0.5cm; }
 *, *::before, *::after { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
@@ -8615,15 +8635,30 @@ body > *:last-child { page-break-after: auto !important; break-after: auto !impo
 .hal-samping .strip { height:330mm; background-size:100% 100%; background-repeat:no-repeat; }
 .hal-pemisah { display:flex; align-items:center; justify-content:center; text-align:center;
   box-sizing:border-box; page-break-after: always; break-after: page;
+  page: kit-pem; width:210mm; height:330mm;
   background-size: cover; background-position: center; background-repeat: no-repeat; }
-.hal-pemisah.p-mlp { page: kit-pmlp; width:330mm; height:215mm; }
-.hal-pemisah.p-mdok { page: kit-pmdok; width:210mm; height:330mm; }
 .hal-pemisah h1 { font-family:Arial,Helvetica,sans-serif; font-size:30px; font-weight:800;
   text-transform:uppercase; letter-spacing:1px; margin:0 0 10px; }
 .hal-pemisah p { font-family:Arial,Helvetica,sans-serif; font-size:17px; font-weight:700;
   text-transform:uppercase; margin:0; }
 .hal-pemisah.gelap h1, .hal-pemisah.gelap p { color:#0f172a; }
 .hal-pemisah.terang h1, .hal-pemisah.terang p { color:#fff; text-shadow:0 2px 12px rgba(0,0,0,.65); }
+/* cover depan TANPA gambar: kop pesantren persis surat (teks = pengaturan) */
+.hal-cover-gen { background:#fff; padding:12mm 12mm 0; display:block; }
+.kop-gen { display:flex; align-items:center; gap:6mm; text-align:center;
+  position:relative; padding-bottom:5mm; border-bottom:2.5px solid #111827; }
+.kop-gen-logo { width:28mm; flex:none; display:flex; align-items:center; justify-content:center; }
+.kop-gen-logo img { width:100%; height:auto; display:block; }
+.kop-gen-logo .kop-gen-putri { width:24mm; height:24mm; border-radius:50%; overflow:hidden;
+  display:flex; align-items:center; justify-content:center; background:#e8c65a; color:#1a1200;
+  font-weight:700; font-size:26px; font-family:'Segoe UI',Arial,sans-serif; }
+.kop-gen-spasi { width:28mm; flex:none; }
+.kop-gen-txt { flex:1; min-width:0; }
+.kop-gen-txt h2 { font-family:'Segoe UI',Arial,sans-serif; font-size:30px; font-weight:800;
+  text-transform:uppercase; letter-spacing:.5px; margin:0 0 4px; color:#111827; }
+.kop-gen-txt p { font-family:'Segoe UI',Arial,sans-serif; font-size:17px; margin:2px 0;
+  color:#111827; }
+.kop-gen-lembaga { font-weight:700; text-transform:uppercase; }
 .hal-lp { page: kit-lp; page-break-after: always; break-after: page; }
 .hal-dok { page: kit-dok; page-break-after: always; break-after: page; }
 .hal-lp > *:last-child, .hal-dok > *:last-child { page-break-after: auto; break-after: auto; }
@@ -8632,10 +8667,30 @@ body > *:last-child { page-break-after: auto !important; break-after: auto !impo
 .surat:last-child { page-break-after: auto; break-after: auto; }
 `;
 
-/** Satu halaman cover full-bleed potrait (210×330) — TANPA teks: judul laporan & periode
-    hanya tampil di halaman pemisah supaya tidak menimpa gambar cover */
-function halCover(bg) {
-  return `<div class="hal-cover" style="background-image:url('${esc(bg)}')"></div>`;
+/** Satu halaman cover full-bleed potrait (210×330) — TANPA teks bila ada gambar.
+    Tanpa gambar cover: kop pesantren otomatis persis foto surat (logo kiri + 4 baris
+    pengaturan + garis) — teks judul laporan & periode tetap hanya di halaman pemisah */
+function halCover(bg, s) {
+  if (bg) { return `<div class="hal-cover" style="background-image:url('${esc(bg)}')"></div>`; }
+  s = s || {};
+  const lembaga = s.nama_lembaga || 'LEMBAGA SOSIAL, PENDIDIKAN DAN DAKWAH';
+  const sekret = s.alamat ? 'Sekretariat: ' + s.alamat : '';
+  const kontak = [s.web ? 'Web:' + s.web : '', s.telp ? 'Telp/Hp. ' + s.telp : ''].filter(Boolean).join('. ');
+  const logo = s.logo
+    ? `<img src="${esc(absUrl(s.logo))}" alt="Logo">`
+    : `<span class="kop-gen-putri">${esc((s.logo_teks || 'PP').toUpperCase().slice(0, 3))}</span>`;
+  return `<div class="hal-cover hal-cover-gen">
+  <header class="kop-gen">
+    <div class="kop-gen-logo">${logo}</div>
+    <div class="kop-gen-txt">
+      <h2>${esc(s.nama_pesantren || '')}</h2>
+      <p class="kop-gen-lembaga">${esc(lembaga)}</p>
+      ${sekret ? `<p>${esc(sekret)}</p>` : ''}
+      ${kontak ? `<p>${esc(kontak)}</p>` : ''}
+    </div>
+    <div class="kop-gen-spasi" aria-hidden="true"></div>
+  </header>
+</div>`;
 }
 
 /** Cover samping (punggung buku): strip vertikal di tengah halaman potrait —
@@ -8678,13 +8733,14 @@ async function terangAtauGelap(url) {
   } catch (e) { return 'gelap'; }
 }
 
-/** Halaman pemisah: judul laporan + periode (terisi otomatis) di atas latar opsional —
-    tanpa latar = halaman putih teks gelap; latar gelap → teks putih, terang → teks gelap */
-async function halPemisah(judul, periodeTeks, kelas, bg) {
+/** Halaman pemisah: judul laporan + periode (terisi otomatis) di atas latar — per laporan
+    boleh beda (bg dari cover_pemisah_<id>), tanpa latar = halaman putih teks gelap;
+    latar gelap → teks putih, terang → teks gelap. Semua pemisah potrait 210×330 */
+async function halPemisah(judul, periodeTeks, bg) {
   let mode = 'gelap';
   if (bg) { mode = await terangAtauGelap(bg); }
   const gaya = bg ? ` style="background-image:url('${esc(bg)}')"` : '';
-  return `<div class="hal-pemisah ${kelas} ${mode}"${gaya}><div><h1>${esc(judul || '')}</h1><p>${esc(periodeTeks || '')}</p></div></div>`;
+  return `<div class="hal-pemisah ${mode}"${gaya}><div><h1>${esc(judul || '')}</h1><p>${esc(periodeTeks || '')}</p></div></div>`;
 }
 
 /** Peta id laporan → pembuatnya (arg ke-4 = kumpul: kembalikan objek laporan alih-alih mencetak) —
@@ -8703,19 +8759,28 @@ const PETA_LAP = {
   kkeluar: (a, b, s, k) => lapKwitansi(a, b, s, 'keluar', '3', k),
 };
 
-/** Cetak SEMUA laporan jadi SATU buku: cover depan → cover samping → (pemisah + laporan) × N →
-    cover belakang. Pemisah otomatis membawa judul + periode. Cover boleh kosong (dilewati +
-    diingatkan). Slip gaji & kwitansi tetap potrait lewat halaman bernama kit-dok. */
+/** Cetak SEMUA laporan jadi SATU buku: cover depan (gambar ATAU kop otomatis) → cover samping →
+    (pemisah + laporan) × N → cover belakang. Pemisah otomatis membawa judul + periode, latar boleh
+    beda tiap laporan (cover_pemisah_<id>) dengan cadangan latar global. Slip gaji & kwitansi tetap
+    potrait lewat halaman bernama kit-dok. */
 async function cetakSemuaLaporan(dari, sampai, set, bidSlip) {
   const s = set || {};
   const cvD = s.cover_depan ? absUrl(s.cover_depan) : '';
   const cvS = s.cover_samping ? absUrl(s.cover_samping) : '';
   const cvB = s.cover_belakang ? absUrl(s.cover_belakang) : '';
   const cvP = s.cover_pemisah ? absUrl(s.cover_pemisah) : '';
+  /* latar pemisah per laporan: cover_pemisah_<id> → cadangan latar global → kosong */
+  const idsLap = Object.keys(PETA_LAP).concat(bidSlip ? ['slip'] : []);
+  const bgPemisah = {};
+  for (const id of idsLap) {
+    const f = 'cover_pemisah_' + id;
+    if (s[f]) { bgPemisah[id] = absUrl(s[f]); }
+  }
   /* preload seluruh gambar latar dulu — background-image tidak terlihat doc.images */
-  await Promise.all([cvD, cvS, cvB, cvP].filter(Boolean).map(u => new Promise(res => {
-    const im = new Image(); im.onload = () => res(); im.onerror = () => res(); im.src = u;
-  })));
+  await Promise.all([cvD, cvS, cvB, cvP, ...Object.values(bgPemisah), (!cvD && s.logo) ? absUrl(s.logo) : '']
+    .filter(Boolean).map(u => new Promise(res => {
+      const im = new Image(); im.onload = () => res(); im.onerror = () => res(); im.src = u;
+    })));
   let css = '';
   try { css = await cssUntukRender(); } catch (e) {}
 
@@ -8734,25 +8799,24 @@ async function cetakSemuaLaporan(dari, sampai, set, bidSlip) {
   for (const id of Object.keys(PETA_LAP)) {
     const r = await kumpulDenganUlang(() => PETA_LAP[id](dari, sampai, s, true));
     if (r.gagal) { console.warn('Laporan dilewati: ' + id, r.gagal); }
-    else if (r.o) { specs.push(r.o); }
+    else if (r.o) { r.o.idLap = id; specs.push(r.o); }
   }
   if (bidSlip) {
     const r = await kumpulDenganUlang(() => cetakSlipSemua({ id: bidSlip }, true));
     if (r.gagal) { console.warn('Slip dilewati', r.gagal); }
-    else if (r.o) { specs.push(r.o); }
+    else if (r.o) { r.o.idLap = 'slip'; specs.push(r.o); }
   }
   if (!specs.length) { throw new Error('Tidak ada laporan yang bisa dicetak pada periode ini'); }
 
-  /* susun halaman buku */
+  /* susun halaman buku — cover depan SELALU ada (gambar unggahan ATAU kop otomatis) */
   const bagian = [];
-  if (cvD) { bagian.push(halCover(cvD)); }
+  bagian.push(halCover(cvD, s));
   if (cvS) { bagian.push(await halSamping(cvS)); }
   for (const o of specs) {
-    const dok = o.kertas === 'dok';
-    bagian.push(await halPemisah(o.judul, o.periodeTeks, dok ? 'p-mdok' : 'p-mlp', cvP));
-    bagian.push(`<div class="${dok ? 'hal-dok' : 'hal-lp'}">${isiLaporanHtml(o)}</div>`);
+    bagian.push(await halPemisah(o.judul, o.periodeTeks, bgPemisah[o.idLap] || cvP));
+    bagian.push(`<div class="${o.kertas === 'dok' ? 'hal-dok' : 'hal-lp'}">${isiLaporanHtml(o)}</div>`);
   }
-  if (cvB) { bagian.push(halCover(cvB)); }
+  if (cvB) { bagian.push(halCover(cvB, s)); }
 
   const w = window.open('', '_blank');
   if (!w) { throw new Error('Jendela cetak diblokir browser — izinkan pop-up lalu coba lagi'); }
@@ -8778,9 +8842,9 @@ ${bagian.join('\n')}
     siap();
     setTimeout(() => { try { w.print(); } catch (e) {} }, 300);
   })();
-  const tanpaCover = !cvD && !cvB;
-  toast(`Membuka buku ${specs.length} laporan${(cvD || cvB) ? ' + cover' : ''}`
-    + `${tanpaCover ? ' — cover belum diunggah (unggah lewat kartu 🖼️ di bawah)' : ''}`
+  toast(`Membuka buku ${specs.length} laporan + cover`
+    + `${cvD ? '' : ' (cover depan otomatis memakai kop pesantren — unggah 🖼️ untuk gambar penuh)'}`
+    + `${cvB ? '' : ' — cover belakang belum diunggah'}`
     + ' — pilih printer atau "Simpan sebagai PDF"');
   return true;
 }
@@ -8825,6 +8889,17 @@ async function pageLaporanCetak() {
       <div class="hint">${hint}</div>
     </div>`;
 
+  /* slot unggah latar pemisah SATU laporan (id kartu) — dipasang di dalam kartu laporan;
+     bila kosong memakai latar global cover_pemisah (cadangan) */
+  const slotPemisah = (id) => { const f = 'cover_pemisah_' + id; return `
+    <div class="upload-row" style="margin-top:8px;align-items:center;gap:6px;flex-wrap:wrap">
+      <span class="muted" style="font-size:11px" title="Latar halaman pemisah laporan ini — bila kosong memakai latar global">📑 pemisah</span>
+      <img class="up-prev" id="cv-${f}-prev" src="${set[f] ? esc(absUrl(set[f])) : ''}" ${set[f] ? '' : 'hidden'} alt="" style="height:24px;width:auto;object-fit:cover;border:1px solid var(--border);border-radius:4px">
+      <input type="file" id="cv-${f}-file" accept="image/*" hidden>
+      <button type="button" class="btn btn-sm" id="cv-${f}-pick" style="padding:1px 8px;font-size:11px">Pilih</button>
+      <button type="button" class="btn btn-sm btn-danger" id="cv-${f}-del" ${set[f] ? '' : 'hidden'} style="padding:1px 8px;font-size:11px">✕</button>
+    </div>`; };
+
   $('#content').innerHTML = `
     <div class="print-head">
       <h2>${esc(set.nama_pesantren)}</h2>
@@ -8859,18 +8934,19 @@ async function pageLaporanCetak() {
           <button class="btn btn-primary" style="width:100%" data-lc="${x.id}"${(x.id === 'kmasuk' || x.id === 'kkeluar') ? ' title="1 lembar F4 potrait = 3 kwitansi"' : ''}>🖨️ Cetak</button>
           ${(x.id === 'kmasuk' || x.id === 'kkeluar') ? `
           <button class="btn" style="width:100%;margin-top:6px" data-lc3="${x.id}" title="1 kwitansi per halaman F4 landscape">🖨️ 1/Halaman (F4 Landscape)</button>` : ''}
+          ${slotPemisah(x.id)}
         </div>
       </div>`).join('')}
     </div>
 
     <div class="card no-print mt">
       <div class="card-head"><h3>🖼️ Cover &amp; Pemisah Buku Laporan</h3>
-        <span class="muted" style="font-size:12px">dipakai tombol <strong>📚 Cetak Semua + Cover</strong> — cover potrait tanpa teks (judul laporan hanya di pemisah), pemisah otomatis membawa nama laporan + periode</span></div>
+        <span class="muted" style="font-size:12px">dipakai tombol <strong>📚 Cetak Semua + Cover</strong> — cover depan tanpa gambar otomatis memakai kop pesantren; pemisah potrait membawa nama laporan + periode, latarnya boleh beda tiap laporan (📑 pemisah pada kartu)</span></div>
       <div class="card-pad flex" style="gap:16px;flex-wrap:wrap;align-items:flex-start">
-        ${slotCover('cover_depan', '🖼️ Cover Depan', 'halaman pembuka full-bleed')}
+        ${slotCover('cover_depan', '🖼️ Cover Depan', 'halaman pembuka full-bleed — kosong = kop pesantren otomatis')}
         ${slotCover('cover_samping', '📐 Cover Samping (punggung)', 'strip vertikal di tengah halaman potrait')}
         ${slotCover('cover_belakang', '🖼️ Cover Belakang', 'halaman penutup full-bleed')}
-        ${slotCover('cover_pemisah', '📑 Latar Pemisah (opsional)', 'latar tiap pemisah — teks judul + periode tetap tampil')}
+        ${slotCover('cover_pemisah', '📑 Latar Pemisah Global (cadangan)', 'dipakai bila laporan tidak punya latar sendiri — latar per laporan: 📑 pemisah di tiap kartu')}
       </div>
     </div>`;
 
@@ -8955,7 +9031,8 @@ async function pageLaporanCetak() {
       finally { if (bDel.isConnected) bDel.disabled = false; }
     };
   };
-  ['cover_depan', 'cover_samping', 'cover_belakang', 'cover_pemisah'].forEach(pasangCover);
+  ['cover_depan', 'cover_samping', 'cover_belakang', 'cover_pemisah',
+    ...DAFTAR.map(x => 'cover_pemisah_' + x.id)].forEach(pasangCover);
 
   /* --- Cetak Semua: satu buku berisi cover + seluruh laporan + slip --- */
   const bSemua = $('#lc-semua');
