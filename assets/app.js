@@ -3803,7 +3803,10 @@ function selKelompok(sel) {
 /** Link halaman pengesahan tanda tangan gaji (slip.html — kop + blok ttd saja, tanpa login) */
 function slipTautan(id, gid) {
   const base = String(location.href).split('#')[0].split('?')[0].replace(/[^/]*$/, '');
-  return base + 'slip.html?id=' + encodeURIComponent(id) + '&g=' + encodeURIComponent(gid);
+  /* v = sidik jari kode (GET p=versi) supaya penerima selalu membuka slip.html terbaru,
+     bukan halaman lama yang tersimpan di cache peramban (slip.html statis, tanpa Cache-Control) */
+  const v = VERSI_KODE ? '&v=' + encodeURIComponent(VERSI_KODE) : '';
+  return base + 'slip.html?id=' + encodeURIComponent(id) + '&g=' + encodeURIComponent(gid) + v;
 }
 
 /** Pesan WA default: slip + tautan tanda tangan penerimaan */
@@ -3813,6 +3816,20 @@ function pesanSlip(b, it, link) {
     + 'Terlampir slip gaji ' + periodeLabel(b.periode) + ' sebesar ' + fmt(it.total) + '.\n'
     + 'Mohon ditandatangani penerimaannya melalui tautan berikut:\n' + link + '\n'
     + 'Jazakumullahukhoiron.\n- ' + namaP;
+}
+
+/* badge status tanda tangan & WA — dipakai render awal & pembaruan polling halaman Gaji */
+function gajiStatusBaris(b) {
+  return (b.status === 'draf' ? '<span class="badge bank">📝 DRAF</span> ' : '<span class="badge cash">✔ lunas</span> ')
+    + `<span class="badge ${b.ttd === b.jumlah && b.jumlah > 0 ? 'cash' : 'bank'}">✍️ ${b.ttd}/${b.jumlah}</span>`
+    + (b.wa ? ` <span class="badge cash">📱 ${b.wa}</span>` : '');
+}
+function gajiStatusItem(it) {
+  return (it.ttd ? '<span class="badge cash">✍️ ditandatangani</span>' : '<span class="badge bank">⏳ belum ttd</span>')
+    + (it.wa ? ' <span class="badge cash">📱 WA</span>' : '');
+}
+function gajiStatusDetail(b) {
+  return `${esc(b.keterangan || '')} · ✍️ ${b.ttd}/${b.jumlah} sudah tanda tangan · 📱 ${b.wa}/${b.jumlah} dikirim via WA`;
 }
 
 /* ---------- modal tambah / ubah data guru ---------- */
@@ -6165,6 +6182,56 @@ function tawarLangkahBerikut(setelah, baruTerisi) {
   }
 }
 
+/* ---------- pembaruan counter tanda tangan & WA tanpa reload halaman ----------
+   Penerima menandatangani lewat link publik (slip.html) di luar aplikasi ini —
+   polling ringan: GET saja, hanya saat halaman Gaji aktif & aman (tanpa modal,
+   isian sedang fokus, ketikan terakhir <60 dtk), dan hanya node counter yang
+   disegarkan (gulir, tombol & form tidak tersentuh). */
+let GJ_POLL = null, GJ_POLL_SNAP = '';
+function gajiPollMulai() {
+  gajiPollHentikan();
+  GJ_POLL_SNAP = '';
+  GJ_POLL = setInterval(gajiPollCek, 15000);
+}
+function gajiPollHentikan() { if (GJ_POLL) { clearInterval(GJ_POLL); GJ_POLL = null; } }
+async function gajiPollCek() {
+  if (STATE.page !== 'gaji') { gajiPollHentikan(); return; }
+  if (!updateAman()) return;
+  let list = null;
+  try { list = ((await API.get('/api/gaji')) || {}).list || []; } catch (e) { return; }
+  if (STATE.page !== 'gaji') { gajiPollHentikan(); return; }
+  const snap = list.map(b => b.id + ':' + b.ttd + ':' + b.wa).join('|');
+  if (snap !== GJ_POLL_SNAP) {
+    GJ_POLL_SNAP = snap;
+    GJ.list = list;
+    const stat = document.getElementById('gj-stat-ttd');
+    if (stat) {
+      const jmlTtd = list.reduce((a, b) => a + (Number(b.ttd) || 0), 0);
+      const jmlSlip = list.reduce((a, b) => a + (Number(b.jumlah) || 0), 0);
+      stat.innerHTML = jmlTtd + '<span style="font-size:14px">/' + jmlSlip + '</span>';
+    }
+    list.forEach(b => {
+      const td = document.querySelector('[data-gj-status="' + b.id + '"]');
+      if (td) td.innerHTML = gajiStatusBaris(b);
+    });
+  }
+  /* tampilan detail 1 periode — header + badge tiap orang (hanya bila sedang terbuka) */
+  const detId = (STATE.gaji && STATE.gaji.detail) || '';
+  if (!detId) return;
+  let det = null;
+  try { det = ((await API.get('/api/gaji?id=' + encodeURIComponent(detId))) || {}).batch || null; } catch (e) { return; }
+  if (!det || STATE.page !== 'gaji' || ((STATE.gaji || {}).detail || '') !== detId) return;
+  const hdr = document.getElementById('gj-detail-status');
+  if (hdr) hdr.innerHTML = gajiStatusDetail(det);
+  if (GJ.batch && GJ.batch.id === det.id) {
+    GJ.batch = det;
+    (det.items || []).forEach((it, i) => {
+      const td = document.querySelector('[data-gj-status-it="' + i + '"]');
+      if (td) td.innerHTML = gajiStatusItem(it);
+    });
+  }
+}
+
 /* ---------- halaman utama ---------- */
 async function pageGaji() {
   GJ_KOTOR = false;
@@ -6187,6 +6254,7 @@ async function pageGaji() {
     return pageGaji();
   }
   GJ = { list: gj.list || [], setelan: gj.setelan || {}, guru: gr.list || [], jenis: jns, akun, profil: set, batch: det, insList: ins };
+  gajiPollMulai();
 
   const totalSemua = GJ.list.reduce((a, b) => a + (Number(b.total) || 0), 0);
   const jmlSlip = GJ.list.reduce((a, b) => a + (Number(b.jumlah) || 0), 0);
@@ -6198,7 +6266,7 @@ async function pageGaji() {
       <div class="stat iuran"><div class="stat-ico">👥</div><div class="stat-label">Guru & Karyawan Aktif</div><div class="stat-value">${guruAktif}</div><div class="stat-sub">${GJ.guru.length} terdaftar</div></div>
       <div class="stat masuk"><div class="stat-ico">📅</div><div class="stat-label">Periode Dibayar</div><div class="stat-value">${GJ.list.length}</div><div class="stat-sub">${jmlSlip} slip gaji</div></div>
       <div class="stat keluar"><div class="stat-ico">💸</div><div class="stat-label">Total Pembayaran Gaji</div><div class="stat-value" style="font-size:19px">${fmt(totalSemua)}</div><div class="stat-sub">seluruh periode</div></div>
-      <div class="stat saldo"><div class="stat-ico">✍️</div><div class="stat-label">Sudah Tanda Tangan</div><div class="stat-value">${jmlTtd}<span style="font-size:14px">/${jmlSlip}</span></div><div class="stat-sub">penerimaan slip</div></div>
+      <div class="stat saldo"><div class="stat-ico">✍️</div><div class="stat-label">Sudah Tanda Tangan</div><div class="stat-value" id="gj-stat-ttd">${jmlTtd}<span style="font-size:14px">/${jmlSlip}</span></div><div class="stat-sub">penerimaan slip</div></div>
     </div>`;
 
   if (f.detail && det) {
@@ -6229,7 +6297,7 @@ async function pageGaji() {
           <button class="btn" id="gj-pdf" title="Unduh PDF rincian gaji — 1 baris per guru">⬇ PDF Rincian</button>
           ${draf ? `<button class="btn btn-primary" id="gj-bayar-draf" title="Terbitkan No. BKK &amp; jurnal kas periode ini">✔ Bayar Sekarang</button>` : ''}
         </div>
-        <span class="muted">${esc(b.keterangan || '')} · ✍️ ${b.ttd}/${b.jumlah} sudah tanda tangan · 📱 ${b.wa}/${b.jumlah} dikirim via WA</span>
+        <span class="muted" id="gj-detail-status">${gajiStatusDetail(b)}</span>
       </div>
     </div>
 
@@ -6251,10 +6319,7 @@ async function pageGaji() {
             <td class="num" ${(Array.isArray(it.insentif_rinci) && it.insentif_rinci.length) ? `title="${esc(it.insentif_rinci.map(e => (e.nama || 'Insentif') + ': ' + fmt(jmlKomp(e.nominal, e.volume)) + (Number(e.volume) > 0 ? ` (${volTeks(e.volume, e.nominal)})` : '')).join(' • '))}"` : ''}>${fmt(it.insentif)}</td>
             <td class="num"${volTitle(it.potongan_vol, it.potongan)}>${fmt(jmlKomp(it.potongan, it.potongan_vol))}</td>
             <td class="num neg">${fmt(it.total)}</td>
-            <td class="nowrap">
-              ${it.ttd ? '<span class="badge cash">✍️ ditandatangani</span>' : '<span class="badge bank">⏳ belum ttd</span>'}
-              ${it.wa ? ' <span class="badge cash">📱 WA</span>' : ''}
-            </td>
+            <td class="nowrap" data-gj-status-it="${i}">${gajiStatusItem(it)}</td>
             <td class="nowrap tbl-aksi"><button class="btn btn-sm" data-gj-slip="${i}">🖨️ Slip</button></td>
           </tr>`; }).join('')}</tbody>
         <tfoot><tr style="background:var(--surface-2)">
@@ -6294,7 +6359,7 @@ async function pageGaji() {
       <td>${esc(b.sumber_dana)}</td>
       <td class="num">${b.jumlah}</td>
       <td class="num neg">${fmt(b.total)}</td>
-      <td class="nowrap">${draf ? '<span class="badge bank">📝 DRAF</span> ' : '<span class="badge cash">✔ lunas</span> '}<span class="badge ${b.ttd === b.jumlah && b.jumlah > 0 ? 'cash' : 'bank'}">✍️ ${b.ttd}/${b.jumlah}</span>${b.wa ? ` <span class="badge cash">📱 ${b.wa}</span>` : ''}</td>
+      <td class="nowrap" data-gj-status="${esc(b.id)}">${gajiStatusBaris(b)}</td>
       <td class="nowrap tbl-aksi">
         <button class="btn btn-sm" data-gj-detail="${esc(b.id)}">👁️ Detail</button>
         ${draf ? `<button class="btn btn-sm btn-primary" data-gj-bayar="${esc(b.id)}" title="Terbitkan No. BKK &amp; jurnal kas periode ini">✔ Bayar</button>` : ''}

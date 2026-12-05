@@ -129,19 +129,41 @@
     g.lineWidth = 3; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#0f172a';
     var gambar = false, last = null;
     var posisi = function (e) {
+      var t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e;
       var r = cv.getBoundingClientRect();
-      return { x: (e.clientX - r.left) * (W / r.width), y: (e.clientY - r.top) * (H / r.height) };
+      return { x: (t.clientX - r.left) * (W / r.width), y: (t.clientY - r.top) * (H / r.height) };
     };
-    cv.addEventListener('pointerdown', function (e) { gambar = true; last = posisi(e); cv.setPointerCapture(e.pointerId); e.preventDefault(); });
-    cv.addEventListener('pointermove', function (e) {
+    var mulai = function (e) {
+      gambar = true; last = posisi(e);
+      if (e.pointerId !== undefined) { try { cv.setPointerCapture(e.pointerId); } catch (err) {} }
+      e.preventDefault();
+    };
+    var geser = function (e) {
       if (!gambar) return;
       var p = posisi(e);
       g.beginPath(); g.moveTo(last.x, last.y); g.lineTo(p.x, p.y); g.stroke();
       last = p; e.preventDefault();
-    });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
-      cv.addEventListener(ev, function () { gambar = false; });
-    });
+    };
+    var selesai = function () { gambar = false; };
+    if (window.PointerEvent) {
+      cv.addEventListener('pointerdown', mulai);
+      cv.addEventListener('pointermove', geser);
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) {
+        cv.addEventListener(ev, selesai);
+      });
+    } else {
+      /* peramban lama tanpa Pointer Events (mis. WebView Android lama) — pakai mouse + sentuh */
+      cv.addEventListener('mousedown', mulai);
+      cv.addEventListener('mousemove', geser);
+      ['mouseup', 'mouseleave'].forEach(function (ev) {
+        cv.addEventListener(ev, selesai);
+      });
+      cv.addEventListener('touchstart', mulai, { passive: false });
+      cv.addEventListener('touchmove', geser, { passive: false });
+      ['touchend', 'touchcancel'].forEach(function (ev) {
+        cv.addEventListener(ev, selesai);
+      });
+    }
     return g;
   }
   var ctx = siapkanKanvas();
@@ -161,6 +183,7 @@
     ctx.clearRect(0, 0, cv.width, cv.height);
     var st = document.getElementById('tt-status');
     st.hidden = true; sudahSimpan = false;
+    document.getElementById('tt-ok').disabled = false;
   };
 
   document.getElementById('tt-ok').onclick = async function () {
