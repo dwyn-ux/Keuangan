@@ -8108,62 +8108,89 @@ async function lapHutang(dari, sampai, set) {
     catatan: 'Debet = angsuran/hutang yang dibayar pada periode · Kredit = penambahan hutang baru · Saldo Akhir = Saldo Awal − Debet + Kredit · Besaran Angsuran = rata-rata angsuran per transaksi.' });
 }
 
-/* ---------- 4. JURNAL UMUM — seluruh transaksi + saldo berjalan ---------- */
-async function lapJurnalUmum(dari, sampai, set) {
-  const jr = await API.get('/api/jurnal?' + new URLSearchParams({ sampai }));
-  const sebelum = (jr || []).filter(x => String(x.tanggal) < dari);
-  const periode = (jr || []).filter(x => String(x.tanggal) >= dari).reverse();
-  const saldoAwal = sebelum.reduce((a, x) => a + (x.arah === 'keluar' ? -1 : 1) * (Number(x.nominal) || 0), 0);
+/* ---------- 4. JURNAL UMUM — DUA MENU: Kas Pondok & Kas Khusus ----------
+   sisi 'pondok' = transaksi di luar kas khusus · sisi 'khusus' = transaksi uang santri
+   saldo awal per sisi dari p=saldo-akun · ringkas kanal = JUMLAH PEMASUKAN per kanal ·
+   transaksi keluar: kolom kanal & Debet dikosongkan — nominal hanya di Kredit */
+async function lapJurnalUmum(dari, sampai, set, sisi) {
+  sisi = (sisi === 'khusus') ? 'khusus' : 'pondok';
+  const [jr, sa] = await Promise.all([
+    API.get('/api/jurnal?' + new URLSearchParams({ sampai })),
+    API.get('/api/saldo-akun?' + new URLSearchParams({ dari, sampai })),
+  ]);
+  /* nama akun kas khusus — pola kanonis sama dgn Laporan Saldo & saldo-akun server */
+  const KK = Object.values(MUTASI_CFG).map(c => String(c.akun).toLowerCase());
+  const isKK = (nama) => KK.indexOf(String(nama || '').trim().toLowerCase()) >= 0;
+  /* saldo awal sisi ini = Σ saldo_awal akun pemasukan pada sisi tsb (riwayat sebelum dari +
+     saldo awal manual + saldo awal kas khusus per santri — sudah dihitung server) */
+  const listSa = (sa && sa.list) || [];
+  const saldoAwal = listSa.reduce((a, r) =>
+    a + ((isKK(r.nama) === (sisi === 'khusus')) ? (Number(r.saldo_awal) || 0) : 0), 0);
+  /* baris periode — klasifikasi identik dgn saldo-akun: masuk → akun, keluar → sumber dana;
+     baris tanpa akun/sumber juga dilewati server (tidak masuk saldo-akun) */
+  const periode = (jr || []).filter(x => String(x.tanggal) >= dari).reverse().filter(x => {
+    const akunX = (x.arah === 'keluar') ? x.sumber_dana : x.akun;
+    if (!String(akunX || '').trim()) { return false; }
+    return (sisi === 'khusus') === isKK(akunX);
+  });
   const chM = { BRI: 0, BSI: 0, BPD: 0 };
   let tMasuk = 0, tKeluar = 0;
   periode.forEach(x => {
     const n = Number(x.nominal) || 0;
-    const keluar = x.arah === 'keluar';
-    if (keluar) { tKeluar += n; } else { tMasuk += n; }
+    if (x.arah === 'keluar') { tKeluar += n; return; }
+    tMasuk += n;
     const jt = String(x.jenis_transaksi || '');
-    /* kanal bank = perubahan bersih periode (masuk − keluar) supaya konsisten dengan kolom kanal rincian */
-    if (chM[jt] !== undefined) { chM[jt] += keluar ? -n : n; }
+    /* ringkas kanal = jumlah PEMASUKAN tiap kanal → BRI + BSI + BPD + Cash = Pemasukan */
+    if (chM[jt] !== undefined) { chM[jt] += n; }
   });
-  /* Cash = seluruh transaksi di luar tiga kanal bank (jenis selalu Cas/BRI/BSI/BPD), sehingga
-     BRI + BSI + BPD + Cash = Pemasukan − Pengeluaran = Saldo Akhir − Saldo Awal */
-  const cashM = (tMasuk - tKeluar) - (chM.BRI + chM.BSI + chM.BPD);
+  const cashM = tMasuk - (chM.BRI + chM.BSI + chM.BPD);
   const saldoAkhir = saldoAwal + tMasuk - tKeluar;
   let run = saldoAwal;
   const baris = periode.map(x => {
     const n = Number(x.nominal) || 0;
-    run += (x.arah === 'keluar' ? -n : n);
-    const jt = String(x.jenis_transaksi || '');
-    const kanal = (jt === 'BRI' || jt === 'BSI' || jt === 'BPD') ? jt : 'Cas';
+    const keluar = x.arah === 'keluar';
+    run += keluar ? -n : n;
     const kol = { BRI: '', BSI: '', BPD: '', Cas: '' };
-    /* nilai keluar minus pada kolom kanalnya — jumlah tiap kolom kanal = nilai ringkas kanal */
-    kol[kanal] = lp2(x.arah === 'keluar' ? -n : n);
-    const no = x.arah === 'keluar' ? (x.no_bkk || '') : (x.no_bkm || '');
+    if (!keluar) {
+      const jt = String(x.jenis_transaksi || '');
+      const kanal = (jt === 'BRI' || jt === 'BSI' || jt === 'BPD') ? jt : 'Cas';
+      kol[kanal] = lp2(n);
+    }
+    const no = keluar ? (x.no_bkk || '') : (x.no_bkm || '');
     const ket = lpKetTransaksi(x);
     return `<tr>
       <td class="c nowrap">${tglLabel(x.tanggal)}</td>
       <td class="c">${esc(no || '–')}</td>
       <td>${esc(ket)}</td>
       <td class="n">${kol.BRI}</td><td class="n">${kol.BSI}</td><td class="n">${kol.BPD}</td><td class="n">${kol.Cas}</td>
-      <td class="n">${x.arah === 'keluar' ? '' : lp2(n)}</td>
-      <td class="n">${x.arah === 'keluar' ? lp2(n) : ''}</td>
+      <td class="n">${keluar ? '' : lp2(n)}</td>
+      <td class="n">${keluar ? lp2(n) : ''}</td>
       <td class="n">${lp2(run)}</td></tr>`;
   }).join('');
+  const judul = sisi === 'khusus' ? 'JURNAL UMUM KAS KHUSUS' : 'JURNAL UMUM KAS PONDOK';
   const body = `
+<style>
+.jum thead th { background:#4CAF50; color:#fff; border-color:#3d8b40; }
+.jum tbody tr:nth-child(even) td { background:#F1F8E9; }
+.jum tr.buka td { background:#E8F5E9; }
+.jum tfoot tr.tot td { background:#DDEFD8; }
+</style>
+<div class="jum">
     <table class="ringkas"><thead><tr><th>BRI</th><th>BSI</th><th>BPD</th><th>Cash</th><th>Pemasukan</th><th>Pengeluaran</th><th>Saldo Awal</th><th>Saldo Akhir</th></tr></thead>
     <tbody><tr>
       <td class="n">${lp2(chM.BRI)}</td><td class="n">${lp2(chM.BSI)}</td><td class="n">${lp2(chM.BPD)}</td><td class="n">${lp2(cashM)}</td>
       <td class="n">${lp2(tMasuk)}</td><td class="n">${lp2(tKeluar)}</td><td class="n">${lp2(saldoAwal)}</td><td class="n">${lp2(saldoAkhir)}</td>
     </tr></tbody></table>
-    <table><thead><tr>
-      <th class="c">Tanggal</th><th class="c">No. Kwt</th><th>Keterangan Transaksi</th>
-      <th class="n">BRI</th><th class="n">BSI</th><th class="n">BPD</th><th class="n">Cash</th>
-      <th class="n">Debet (Rp)</th><th class="n">Kredit (Rp)</th><th class="n">Saldo (Rp)</th>
-    </tr></thead>
+    <table><thead>
+      <tr><th rowspan="2" class="c">Tanggal</th><th rowspan="2" class="c">NK</th><th rowspan="2">Keterangan Transaksi</th>
+        <th colspan="5" class="c">Debet (Rp)</th><th rowspan="2" class="n">Kredit (Rp)</th><th rowspan="2" class="n">Saldo (Rp)</th></tr>
+      <tr><th class="n">BRI</th><th class="n">BSI</th><th class="n">BPD</th><th class="n">Cash</th><th class="n">Total</th></tr>
+    </thead>
     <tbody><tr class="buka"><td colspan="9">Saldo Awal Periode</td><td class="n">${lp2(saldoAwal)}</td></tr>
     ${baris || `<tr><td colspan="10" class="kosong">Tidak ada transaksi pada periode ini.</td></tr>`}</tbody>
-    <tfoot><tr class="tot"><td colspan="7">Total Periode</td><td class="n">${lp2(tMasuk)}</td><td class="n">${lp2(tKeluar)}</td><td class="n">${lp2(saldoAkhir)}</td></tr></tfoot></table>`;
-  bukaCetakLaporan({ set, judul: 'JURNAL UMUM', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
-    catatan: 'Kolom kanal pada ringkas = perubahan bersih tiap kanal (masuk − keluar), jadi BRI + BSI + BPD + Cash = Pemasukan − Pengeluaran = Saldo Akhir − Saldo Awal · pada rincian, transaksi keluar bernilai minus pada kolom kanalnya sehingga jumlah tiap kolom kanal sama dengan nilai ringkasnya.' });
+    <tfoot><tr class="tot"><td colspan="7">Total Periode</td><td class="n">${lp2(tMasuk)}</td><td class="n">${lp2(tKeluar)}</td><td class="n">${lp2(saldoAkhir)}</td></tr></tfoot></table>
+</div>`;
+  bukaCetakLaporan({ set, judul, periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai });
 }
 
 /* ---------- 5. REKAP PEMBAYARAN SANTRI — santri × jenis iuran ---------- */
@@ -8274,7 +8301,7 @@ async function lapJurnalKas(dari, sampai, set, arah) {
   const sebelum = (jr || []).filter(x => String(x.tanggal) < dari);
   const saldoAwal = sebelum.reduce((a, x) => a + (x.arah === 'keluar' ? -1 : 1) * (Number(x.nominal) || 0), 0);
   /* saldo berjalan dihitung atas SELURUH transaksi periode (masuk & keluar) supaya kolom
-     Saldo = saldo kas pesantren sebenarnya & saldo akhir = saldo akhir Jurnal Umum —
+     Saldo = saldo kas pesantren sebenarnya & saldo akhir = saldo akhir Jurnal Umum (pondok + khusus) —
      baris yang ditampilkan tetap hanya transaksi arah laporan ini */
   const periode = (jr || []).filter(x => String(x.tanggal) >= dari).reverse();
   let run = saldoAwal, total = 0;
@@ -8299,7 +8326,7 @@ async function lapJurnalKas(dari, sampai, set, arah) {
     ${baris.length ? baris.join('') : `<tr><td colspan="6" class="kosong">Tidak ada transaksi kas ${arah} pada periode ini.</td></tr>`}</tbody>
     <tfoot><tr class="tot"><td colspan="4">Total Kas ${arah === 'keluar' ? 'Keluar' : 'Masuk'} Periode</td><td class="n">${lp2(total)}</td><td class="n">${lp2(run)}</td></tr></tfoot></table>`;
   bukaCetakLaporan({ set, judul, periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
-    catatan: 'Kolom Saldo = saldo kas pesantren sebenarnya pada tanggal transaksi (seluruh masuk − keluar) sehingga Total = saldo akhir Jurnal Umum · baris hanya memuat transaksi arah ini, jadi saldo baris terakhir dapat berbeda dari Total.' });
+    catatan: 'Kolom Saldo = saldo kas pesantren sebenarnya pada tanggal transaksi (seluruh masuk − keluar) sehingga Total = saldo akhir Jurnal Umum (Kas Pondok + Kas Khusus) · baris hanya memuat transaksi arah ini, jadi saldo baris terakhir dapat berbeda dari Total.' });
 }
 
 /* ---------- KWITANSI KAS — kumpulan dokumen kwitansi per halaman (arah: masuk = BKM, keluar = BKK) ---------- */
@@ -8443,20 +8470,21 @@ async function pageLaporanCetak() {
     { id: 'keuangan', no: 1, ico: '📗', nama: 'Laporan Keuangan', desc: 'Pemasukan & pengeluaran per akun — Debet, Kredit, Saldo + total' },
     { id: 'saldo', no: 2, ico: '📙', nama: 'Laporan Saldo', desc: 'Dua bagian — akun biasa + baris Total, kas khusus + baris Saldo — saldo awal/debet/kredit/akhir + rincian BRI/BSI/BPD/Cash' },
     { id: 'hutang', no: 3, ico: '📘', nama: 'Laporan Saldo Hutang', desc: 'Saldo awal, angsuran, penambahan & saldo akhir tiap kreditur' },
-    { id: 'jurnal', no: 4, ico: '📔', nama: 'Jurnal Umum', desc: 'Seluruh transaksi kas masuk & keluar — kolom kanal bank + Debet/Kredit/Saldo' },
-    { id: 'rekap', no: 5, ico: '📋', nama: 'Rekap Pembayaran Santri', desc: 'Matriks santri × jenis iuran — nominal yang sudah dibayar' },
-    { id: 'besar', no: 6, ico: '📓', nama: 'Buku Besar Akun', desc: 'Buku besar per akun pemasukan & pengeluaran — saldo awal, mutasi, TOTAL' },
-    { id: 'jmasuk', no: 7, ico: '📥', nama: 'Jurnal Kas Masuk', desc: 'Daftar penerimaan kas (BKM) — Debet & saldo berjalan' },
-    { id: 'kmasuk', no: 8, ico: '🧾', nama: 'Kwitansi Kas Masuk', desc: 'Kumpulan dokumen kwitansi penerimaan (BKM) — 1 lembar F4 potrait berisi 3 kwitansi (opsi: 1/halaman F4 landscape)' },
-    { id: 'jkeluar', no: 9, ico: '📤', nama: 'Jurnal Kas Keluar', desc: 'Daftar pengeluaran kas (BKK) — Kredit & saldo berjalan' },
-    { id: 'kkeluar', no: 10, ico: '📑', nama: 'Kwitansi Kas Keluar', desc: 'Kumpulan dokumen kwitansi pengeluaran (BKK) — pengeluaran kas khusus dikecualikan — 1 lembar F4 potrait berisi 3 kwitansi (opsi: 1/halaman F4 landscape)' },
-    { id: 'slip', no: 11, ico: '💼', nama: 'Slip Gaji', desc: 'Slip BUKTI PENGELUARAN KAS per periode — pilih periode lalu cetak semua slip' },
+    { id: 'jpondok', no: 4, ico: '📔', nama: 'Jurnal Umum Kas Pondok', desc: 'Transaksi kas pondok (di luar kas khusus) — kolom kanal bank + Debet/Kredit/Saldo, ringkas pemasukan per kanal' },
+    { id: 'jkhusus', no: 5, ico: '💰', nama: 'Jurnal Umum Kas Khusus', desc: 'Transaksi uang santri (uang saku/tabungan/tagihan lain) — kas keluar hanya di Kredit, saldo langsung berkurangi' },
+    { id: 'rekap', no: 6, ico: '📋', nama: 'Rekap Pembayaran Santri', desc: 'Matriks santri × jenis iuran — nominal yang sudah dibayar' },
+    { id: 'besar', no: 7, ico: '📓', nama: 'Buku Besar Akun', desc: 'Buku besar per akun pemasukan & pengeluaran — saldo awal, mutasi, TOTAL' },
+    { id: 'jmasuk', no: 8, ico: '📥', nama: 'Jurnal Kas Masuk', desc: 'Daftar penerimaan kas (BKM) — Debet & saldo berjalan' },
+    { id: 'kmasuk', no: 9, ico: '🧾', nama: 'Kwitansi Kas Masuk', desc: 'Kumpulan dokumen kwitansi penerimaan (BKM) — 1 lembar F4 potrait berisi 3 kwitansi (opsi: 1/halaman F4 landscape)' },
+    { id: 'jkeluar', no: 10, ico: '📤', nama: 'Jurnal Kas Keluar', desc: 'Daftar pengeluaran kas (BKK) — Kredit & saldo berjalan' },
+    { id: 'kkeluar', no: 11, ico: '📑', nama: 'Kwitansi Kas Keluar', desc: 'Kumpulan dokumen kwitansi pengeluaran (BKK) — pengeluaran kas khusus dikecualikan — 1 lembar F4 potrait berisi 3 kwitansi (opsi: 1/halaman F4 landscape)' },
+    { id: 'slip', no: 12, ico: '💼', nama: 'Slip Gaji', desc: 'Slip BUKTI PENGELUARAN KAS per periode — pilih periode lalu cetak semua slip' },
   ];
   $('#content').innerHTML = `
     <div class="print-head">
       <h2>${esc(set.nama_pesantren)}</h2>
       <p>${esc(set.alamat)}</p>
-      <p><strong>CETAK LAPORAN KEUANGAN</strong> — 11 jenis laporan resmi berkop &amp; tanda tangan Mudir/Bendahara · kertas F4 margin 0,5 cm (laporan utama landscape, slip gaji &amp; kwitansi 3/halaman potrait), warna tetap tercetak</p>
+      <p><strong>CETAK LAPORAN KEUANGAN</strong> — 12 jenis laporan resmi berkop &amp; tanda tangan Mudir/Bendahara · kertas F4 margin 0,5 cm (laporan utama landscape, slip gaji &amp; kwitansi 3/halaman potrait), warna tetap tercetak</p>
     </div>
 
     <div class="filters card card-pad no-print">
@@ -8502,7 +8530,8 @@ async function pageLaporanCetak() {
     keuangan: lapKeuangan,
     saldo: lapSaldo,
     hutang: lapHutang,
-    jurnal: lapJurnalUmum,
+    jpondok: (a, b, s) => lapJurnalUmum(a, b, s, 'pondok'),
+    jkhusus: (a, b, s) => lapJurnalUmum(a, b, s, 'khusus'),
     rekap: lapRekapSantri,
     besar: lapBukuBesar,
     jmasuk: (a, b, s) => lapJurnalKas(a, b, s, 'masuk'),
