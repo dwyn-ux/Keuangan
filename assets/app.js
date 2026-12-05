@@ -4664,15 +4664,77 @@ function bukaSlip(b, it) {
   };
 }
 
+/** Tunggu seluruh <img> pada dokumen selesai termuat — dipakai cetak slip & cetak semua laporan */
+function tungguGambar(doc, ms) {
+  return new Promise(res => {
+    const d = doc || document;
+    const imgs = [].slice.call(d.images || []);
+    if (!imgs.length) { return res(); }
+    let sisa = imgs.length, sudah = false;
+    const selesai = () => { if (!sudah && --sisa <= 0) { sudah = true; res(); } };
+    imgs.forEach(im => { if (im.complete) { selesai(); } else { im.onload = selesai; im.onerror = selesai; } });
+    setTimeout(() => { if (!sudah) { sudah = true; res(); } }, ms || 5000);
+  });
+}
+
+/** Paksa F4 portrait (210×330 mm) pada dokumen slip — 1 slip = tepat 1 halaman, tidak boleh lebih.
+    Ukur tinggi tiap .surat lalu pasang zoom agar TINGGI VISUAL-nya pas dengan tinggi isi halaman
+    (margin @page 0,5 cm atas+bawah → 320 mm). zoom mengubah tata letak sehingga pemisah halaman
+    ikut memakai ukuran hasil zoom — tinggi hasil zoom diukur ulang (bukan asumsi) karena zoom ikut
+    melebarkan tata letak isi; skala disempurnakan beberapa kali sampai benar-benar muat. Dipanggil
+    ulang saat beforeprint karena logo & gambar tanda tangan baru termuat sesudah halaman dibuka. */
+function pasangZoomSlip(doc) {
+  const d = doc || document;
+  const w = d.defaultView || window;
+  const MM = 96 / 25.4;
+  const tinggiF4 = (330 - 10) * MM;
+  const tinggiEl = (el) => {
+    try { const r = el.getBoundingClientRect(); if (r && r.height) { return r.height; } } catch (e) {}
+    return el.offsetHeight || 0;
+  };
+  try {
+    [].slice.call(d.querySelectorAll('.surat')).forEach(el => {
+      el.style.zoom = ''; el.style.transform = ''; el.style.marginBottom = '';
+      if (!el.getClientRects().length) { return; }
+      const h0 = tinggiEl(el);
+      if (!h0 || h0 <= tinggiF4) { return; }        /* sudah muat — jangan disentuh */
+      const pakaiZoom = !!(w.CSS && w.CSS.supports && w.CSS.supports('zoom', '1'));
+      const sasaran = tinggiF4 - 0.5;              /* beri ruang sub-piksel supaya tidak lebih */
+      let s = sasaran / h0;
+      if (pakaiZoom) {
+        for (let i = 0; i < 12 && s > 0.01; i++) {
+          el.style.zoom = s;
+          const vis = tinggiEl(el);
+          if (!isFinite(vis) || vis <= 0 || vis <= sasaran) { break; }
+          s = s * (sasaran / vis);                 /* zoom melebarkan isi → perkecil lagi */
+        }
+      } else {
+        el.style.transform = 'scale(' + s + ')';
+        el.style.transformOrigin = 'top left';
+        el.style.marginBottom = (h0 * (s - 1)) + 'px';
+      }
+    });
+  } catch (e) {}
+}
+
 /* ---------- cetak SELURUH slip satu periode dalam satu sesi cetak — F4 portrait margin 0,5 cm, warna tetap ---------- */
-async function cetakSlipSemua(b) {
+async function cetakSlipSemua(b, kumpul) {
   let batch = b;
   if (!Array.isArray(batch.items) || !batch.items.length) {
     try { batch = (await API.get('/api/gaji?id=' + encodeURIComponent(b.id))).batch; }
-    catch (e) { return toast(e.message, 'error'); }
+    catch (e) { if (kumpul) { throw e; } return toast(e.message, 'error'); }
   }
   const items = (batch.items || []).filter(Boolean);
-  if (!items.length) { return toast('Tidak ada slip pada periode ini', 'error'); }
+  if (!items.length) { if (kumpul) { return null; } return toast('Tidak ada slip pada periode ini', 'error'); }
+
+  /* mode kumpul (cetak semua): serahkan fragmen polos — slip F4 potrait muat lewat halaman
+     bernama kit-dok + pasangZoomSlip; judul+periode jadi bahan pemisah sebelum halaman slip */
+  if (kumpul) {
+    return { polos: true, judul: 'SLIP GAJI',
+      periodeTeks: String(periodeLabel(batch.periode) || '').toUpperCase(),
+      body: items.map((it, i) => slipHTML(batch, it, 'slip-body-' + i)).join('\n'),
+      kertas: 'dok', zoomSlip: true, ttd: false };
+  }
   let css = '';
   try { css = await cssUntukRender(); } catch (e) {}
   const w = window.open('', '_blank');
@@ -4695,57 +4757,11 @@ html, body { margin:0; padding:0; background:#fff; }
 </style></head><body>${items.map((it, i) => slipHTML(batch, it, 'slip-body-' + i)).join('\n')}</body></html>`);
   doc.close();
 
-  /* PAKSA F4 portrait (210×330 mm) — 1 slip = tepat 1 halaman, tidak boleh lebih.
-     Ukur tinggi tiap .surat lalu pasang zoom agar TINGGI VISUAL-nya pas dengan
-     tinggi isi halaman (margin @page 0,5 cm atas+bawah → 320 mm). zoom mengubah
-     tata letak sehingga pemisah halaman ikut memakai ukuran hasil zoom. Tinggi
-     hasil zoom diukur ulang (bukan asumsi) karena zoom ikut melebarkan tata letak
-     isi — skala disempurnakan beberapa kali sampai benar-benar muat. Skala diulang
-     saat beforeprint karena logo & gambar tanda tangan baru termuat sesudah halaman
-     dibuka. */
-  const MM = 96 / 25.4;
-  const tinggiF4 = (330 - 10) * MM;
-  const tinggiEl = (el) => {
-    try { const r = el.getBoundingClientRect(); if (r && r.height) { return r.height; } } catch (e) {}
-    return el.offsetHeight || 0;
-  };
-  const skalaF4 = () => {
-    try {
-      [].slice.call(doc.querySelectorAll('.surat')).forEach(el => {
-        el.style.zoom = ''; el.style.transform = ''; el.style.marginBottom = '';
-        if (!el.getClientRects().length) { return; }
-        const h0 = tinggiEl(el);
-        if (!h0 || h0 <= tinggiF4) { return; }        /* sudah muat — jangan disentuh */
-        const pakaiZoom = !!(w.CSS && w.CSS.supports && w.CSS.supports('zoom', '1'));
-        const sasaran = tinggiF4 - 0.5;              /* beri ruang sub-piksel supaya tidak lebih */
-        let s = sasaran / h0;
-        if (pakaiZoom) {
-          for (let i = 0; i < 12 && s > 0.01; i++) {
-            el.style.zoom = s;
-            const vis = tinggiEl(el);
-            if (!isFinite(vis) || vis <= 0 || vis <= sasaran) { break; }
-            s = s * (sasaran / vis);                 /* zoom melebarkan isi → perkecil lagi */
-          }
-        } else {
-          el.style.transform = 'scale(' + s + ')';
-          el.style.transformOrigin = 'top left';
-          el.style.marginBottom = (h0 * (s - 1)) + 'px';
-        }
-      });
-    } catch (e) {}
-  };
-  const tungguGambar = () => new Promise(res => {
-    const imgs = [].slice.call(doc.images || []);
-    if (!imgs.length) { return res(); }
-    let sisa = imgs.length, sudah = false;
-    const selesai = () => { if (!sudah && --sisa <= 0) { sudah = true; res(); } };
-    imgs.forEach(im => { if (im.complete) { selesai(); } else { im.onload = selesai; im.onerror = selesai; } });
-    setTimeout(() => { if (!sudah) { sudah = true; res(); } }, 5000);
-  });
+  const skalaF4 = () => pasangZoomSlip(doc);
   try { w.addEventListener('beforeprint', skalaF4); } catch (e) {}
   (async () => {
     try {
-      await tungguGambar();
+      await tungguGambar(doc);
       if (w.document && w.document.fonts && w.document.fonts.ready) { await w.document.fonts.ready; }
     } catch (e) {}
     skalaF4();
@@ -7957,17 +7973,11 @@ function lapTtd(set, tglTtd) {
   </div>`;
 }
 
-/** buka jendela cetak berkop — o: {set, judul, periodeTeks, body, tglTtd, catatan, ttd} — F4 landscape margin 0,5 cm, warna tetap tercetak */
-function bukaCetakLaporan(o) {
-  const w = window.open('', '_blank');
-  if (!w) { toast('Jendela cetak diblokir browser — izinkan pop-up lalu coba lagi', 'error'); return; }
-  const set = o.set || {};
-  const logo = set.logo ? absUrl(set.logo) : '';
-  const doc = w.document;
-  doc.open();
-  doc.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>${esc(o.judul)} — ${esc(set.nama_pesantren || '')}</title>
-<style>
-@page { size: 330mm 215mm; margin: 0.5cm; }
+/** CSS laporan cetak (TANPA @page — ukuran kertas diatur pemanggil: cetak single = F4 landscape
+    default, cetak semua = halaman bernama pada CSS_KITAB). Zebra: baris ganjil putih, genap hijau
+    cream — diletakkan SEBELUM aturan baris khusus (buka/tot/grp/selisih) karena spesifisitas sama
+    sehingga urutan menentukan: baris khusus yang datang sesudahnya tetap menang & memakai warnanya. */
+const CSS_LP = `
 *, *::before, *::after { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 * { box-sizing: border-box; }
 html, body { margin:0; padding:0; background:#fff; color:#111827; }
@@ -7989,6 +7999,8 @@ th { background:#eef2f7; font-size:9.3px; text-transform:uppercase; letter-spaci
 td.n, th.n { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
 td.c, th.c { text-align:center; }
 td.wrap, th.wrap { white-space:normal; }
+tr:nth-child(odd) > td { background:#ffffff; }
+tr:nth-child(even) > td { background:#f1f8e9; }
 tr.grp td { background:#e2e8f0; font-weight:700; }
 tr.tot td { background:#f1f5f9; font-weight:700; }
 tr.buka td { background:#f8fafc; font-style:italic; }
@@ -8006,7 +8018,18 @@ table.ringkas th, table.ringkas td { padding:3px 9px; }
 .ttd .ruang { height:50px; }
 .ttd .nama { font-weight:700; text-decoration:underline; }
 .catatan { margin-top:7px; font-size:9.5px; color:#475569; font-style:italic; }
-</style></head><body>
+`;
+
+/** Isi satu laporan (kop + judul + periode + body + catatan + ttd) — dipakai cetak single & cetak semua.
+    o.polos = isi saja tanpa kop/judul (kwitansi & slip sudah berkop sendiri);
+    o.sembunyikanJudul = judul/periode tingkat laporan disembunyikan (Buku Besar: judulnya per akun). */
+function isiLaporanHtml(o) {
+  const set = o.set || {};
+  if (o.polos) { return o.body || ''; }
+  const logo = set.logo ? absUrl(set.logo) : '';
+  const judul = o.sembunyikanJudul ? '' : `<h2 class="judul">${esc(o.judul || '')}</h2>
+<p class="periode">${esc(o.periodeTeks || '')}</p>`;
+  return `
 <div class="kop">
   <div class="kop-side">${logo ? `<img src="${esc(logo)}" alt="Logo">` : `<span>${esc((set.logo_teks || 'PP').toUpperCase().slice(0, 3))}</span>`}</div>
   <div class="kop-txt">
@@ -8016,20 +8039,39 @@ table.ringkas th, table.ringkas td { padding:3px 9px; }
   </div>
   <div class="kop-side"></div>
 </div>
-<h2 class="judul">${esc(o.judul)}</h2>
-<p class="periode">${esc(o.periodeTeks)}</p>
+${judul}
 ${o.body || ''}
 ${o.catatan ? `<p class="catatan">${esc(o.catatan)}</p>` : ''}
-${o.ttd === false ? '' : lapTtd(set, o.tglTtd)}
-</body></html>`);
+${o.ttd === false ? '' : lapTtd(set, o.tglTtd)}`;
+}
+
+/** Dokumen HTML lengkap utk cetak single — F4 landscape margin 0,5 cm, warna tetap tercetak */
+function htmlCetakLaporan(o) {
+  const set = o.set || {};
+  return `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>${esc(o.judul || 'Laporan')} — ${esc(set.nama_pesantren || '')}</title>
+<style>
+@page { size: 330mm 215mm; margin: 0.5cm; }
+</style>
+<style>${CSS_LP}</style></head><body>
+${isiLaporanHtml(o)}
+</body></html>`;
+}
+
+/** buka jendela cetak berkop — o: {set, judul, periodeTeks, body, tglTtd, catatan, ttd, polos, sembunyikanJudul} */
+function bukaCetakLaporan(o) {
+  const w = window.open('', '_blank');
+  if (!w) { toast('Jendela cetak diblokir browser — izinkan pop-up lalu coba lagi', 'error'); return; }
+  const doc = w.document;
+  doc.open();
+  doc.write(htmlCetakLaporan(o));
   doc.close();
   w.focus();
   setTimeout(() => { try { w.print(); } catch (e) {} }, 400);
-  toast('Membuka ' + o.judul + ' — pilih printer atau "Simpan sebagai PDF"');
+  toast('Membuka ' + (o.judul || 'laporan') + ' — pilih printer atau "Simpan sebagai PDF"');
 }
 
 /* ---------- 1. LAPORAN KEUANGAN — pemasukan & pengeluaran per akun ---------- */
-async function lapKeuangan(dari, sampai, set) {
+async function lapKeuangan(dari, sampai, set, kumpul) {
   const [sa, jk, ak] = await Promise.all([
     API.get('/api/saldo-akun?' + new URLSearchParams({ dari, sampai })),
     API.get('/api/jurnal?' + new URLSearchParams({ dari, sampai, arah: 'keluar' })),
@@ -8064,12 +8106,13 @@ async function lapKeuangan(dari, sampai, set) {
     <table>${kolomB}
       <tbody>${barisB || `<tr><td colspan="5" class="kosong">Tidak ada data pengeluaran pada periode ini.</td></tr>`}</tbody>
       <tfoot><tr class="tot"><td></td><td>Total Pengeluaran</td><td class="n">${lp2(runB)}</td><td class="n">–</td><td class="n">${lp2(runB)}</td></tr></tfoot></table>`;
-  bukaCetakLaporan({ set, judul: 'LAPORAN KEUANGAN', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
-    catatan: 'Saldo pada bagian A = saldo akhir tiap akun pemasukan (termasuk saldo awal periode) · bagian B menampilkan akun pengeluaran dengan mutasi pada periode — Debet = pengeluaran periode, Akumulasi = jumlah berjalan pengeluaran tersebut.' });
+  const o = { set, judul: 'LAPORAN KEUANGAN', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
+    catatan: 'Saldo pada bagian A = saldo akhir tiap akun pemasukan (termasuk saldo awal periode) · bagian B menampilkan akun pengeluaran dengan mutasi pada periode — Debet = pengeluaran periode, Akumulasi = jumlah berjalan pengeluaran tersebut.' };
+  return kumpul ? o : bukaCetakLaporan(o);
 }
 
 /* ---------- 2. LAPORAN SALDO KEUANGAN — saldo awal/akhir + rincian per kanal ---------- */
-async function lapSaldo(dari, sampai, set) {
+async function lapSaldo(dari, sampai, set, kumpul) {
   const [sa, jr] = await Promise.all([
     API.get('/api/saldo-akun?' + new URLSearchParams({ dari, sampai })),
     API.get('/api/jurnal?' + new URLSearchParams({ sampai })),
@@ -8126,12 +8169,13 @@ async function lapSaldo(dari, sampai, set) {
       <th class="n">BRI</th><th class="n">BSI</th><th class="n">BPD</th><th class="n">Cash</th><th class="n">Total</th>
     </tr></thead>
     <tbody>${isi.join('') || `<tr><td colspan="11" class="kosong">Tidak ada data saldo pada periode ini.</td></tr>`}</tbody></table>`;
-  bukaCetakLaporan({ set, judul: 'LAPORAN SALDO KEUANGAN', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
-    catatan: 'Dua bagian: atas = akun biasa (pondok) diakhiri baris Total; bawah = kas khusus (uang saku, tabungan & tagihan lain — uang santri, bukan kas fisik) diakhiri baris Saldo (gabungan kedua bagian) · kolom Cash = Total − tiga bank · dihitung dari seluruh transaksi s/d tanggal akhir periode.' });
+  const o = { set, judul: 'LAPORAN SALDO KEUANGAN', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
+    catatan: 'Dua bagian: atas = akun biasa (pondok) diakhiri baris Total; bawah = kas khusus (uang saku, tabungan & tagihan lain — uang santri, bukan kas fisik) diakhiri baris Saldo (gabungan kedua bagian) · kolom Cash = Total − tiga bank · dihitung dari seluruh transaksi s/d tanggal akhir periode.' };
+  return kumpul ? o : bukaCetakLaporan(o);
 }
 
 /* ---------- 3. LAPORAN SALDO HUTANG — per kreditur ---------- */
-async function lapHutang(dari, sampai, set) {
+async function lapHutang(dari, sampai, set, kumpul) {
   const [rNow, rAwal] = await Promise.all([
     API.get('/api/kreditur?' + new URLSearchParams({ dari, sampai })),
     API.get('/api/kreditur?' + new URLSearchParams({ sampai: tglSebelum(dari) })),
@@ -8169,15 +8213,16 @@ async function lapHutang(dari, sampai, set) {
     <tbody>${baris.join('') || `<tr><td colspan="7" class="kosong">Tidak ada data hutang pada periode ini.</td></tr>`}</tbody>
     <tfoot><tr class="tot"><td></td><td>Total</td><td></td>
       <td class="n">${lp2(tot.awal)}</td><td class="n">${lp2(tot.d)}</td><td class="n">${lp2(tot.k)}</td><td class="n">${lp2(tot.akhir)}</td></tr></tfoot></table>`;
-  bukaCetakLaporan({ set, judul: 'LAPORAN SALDO HUTANG', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
-    catatan: 'Debet = angsuran/hutang yang dibayar pada periode · Kredit = penambahan hutang baru · Saldo Akhir = Saldo Awal − Debet + Kredit · Besaran Angsuran = rata-rata angsuran per transaksi.' });
+  const o = { set, judul: 'LAPORAN SALDO HUTANG', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
+    catatan: 'Debet = angsuran/hutang yang dibayar pada periode · Kredit = penambahan hutang baru · Saldo Akhir = Saldo Awal − Debet + Kredit · Besaran Angsuran = rata-rata angsuran per transaksi.' };
+  return kumpul ? o : bukaCetakLaporan(o);
 }
 
 /* ---------- 4. JURNAL UMUM — DUA MENU: Kas Pondok & Kas Khusus ----------
    sisi 'pondok' = transaksi di luar kas khusus · sisi 'khusus' = transaksi uang santri
    saldo awal per sisi dari p=saldo-akun · ringkas kanal = JUMLAH PEMASUKAN per kanal ·
    transaksi keluar: kolom kanal & Debet dikosongkan — nominal hanya di Kredit */
-async function lapJurnalUmum(dari, sampai, set, sisi) {
+async function lapJurnalUmum(dari, sampai, set, sisi, kumpul) {
   sisi = (sisi === 'khusus') ? 'khusus' : 'pondok';
   const [jr, sa] = await Promise.all([
     API.get('/api/jurnal?' + new URLSearchParams({ sampai })),
@@ -8255,11 +8300,12 @@ async function lapJurnalUmum(dari, sampai, set, sisi) {
     ${baris || `<tr><td colspan="10" class="kosong">Tidak ada transaksi pada periode ini.</td></tr>`}</tbody>
     <tfoot><tr class="tot"><td colspan="7">Total Periode</td><td class="n">${lp2(tMasuk)}</td><td class="n">${lp2(tKeluar)}</td><td class="n">${lp2(saldoAkhir)}</td></tr></tfoot></table>
 </div>`;
-  bukaCetakLaporan({ set, judul, periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai });
+  const o = { set, judul, periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai };
+  return kumpul ? o : bukaCetakLaporan(o);
 }
 
 /* ---------- 5. REKAP PEMBAYARAN SANTRI — santri × jenis iuran ---------- */
-async function lapRekapSantri(dari, sampai, set) {
+async function lapRekapSantri(dari, sampai, set, kumpul) {
   const [santri, jenis, tags] = await Promise.all([
     API.get('/api/santri'),
     API.get('/api/jenis-tagihan'),
@@ -8289,11 +8335,12 @@ async function lapRekapSantri(dari, sampai, set) {
     ${useCols.map(j => `<th class="n wrap">${esc(j.nama)}</th>`).join('')}</tr></thead>
     <tbody>${baris || `<tr><td colspan="${3 + useCols.length}" class="kosong">Tidak ada data tagihan santri pada periode ini.</td></tr>`}</tbody>
     <tfoot><tr class="tot"><td></td><td></td><td>Total</td>${useCols.map(j => `<td class="n">${lp0(colTot[j.id] || 0)}</td>`).join('')}</tr></tfoot></table>`;
-  bukaCetakLaporan({ set, judul: 'REKAP PEMBAYARAN SANTRI', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai, catatan });
+  const o = { set, judul: 'REKAP PEMBAYARAN SANTRI', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai, catatan };
+  return kumpul ? o : bukaCetakLaporan(o);
 }
 
 /* ---------- 6. BUKU BESAR — per akun pemasukan & pengeluaran ---------- */
-async function lapBukuBesar(dari, sampai, set) {
+async function lapBukuBesar(dari, sampai, set, kumpul) {
   const [jr, sa, ak] = await Promise.all([
     API.get('/api/jurnal?' + new URLSearchParams({ sampai })),
     API.get('/api/saldo-akun?' + new URLSearchParams({ dari, sampai })),
@@ -8347,8 +8394,12 @@ async function lapBukuBesar(dari, sampai, set) {
     sec.push({ nm, baris, tD, tK: 0, run });
   });
 
+  /* judul & periode per akun — tiap lembar akun berdiri sendiri (kop hanya di halaman pertama) */
+  const periodeTeks = lpPeriodeTeks(dari, sampai);
   const lembar = sec.map((s, i) => `
     <div${i ? ' class="sec"' : ''}>
+      <h2 class="judul">BUKU BESAR — ${esc(s.nm)}</h2>
+      <p class="periode">${esc(periodeTeks)}</p>
       <div class="sec-head"><span>No Akun : ${i + 1}</span><span>Nama Akun : ${esc(s.nm)}</span></div>
       <table><thead><tr><th class="c">Tanggal</th><th class="c">No Kwitansi</th><th>Jenis Transaksi</th><th class="n">Debet (Rp)</th><th class="n">Kredit (Rp)</th><th class="n">Saldo (Rp)</th></tr></thead>
       <tbody>${s.baris.join('')}</tbody>
@@ -8356,24 +8407,27 @@ async function lapBukuBesar(dari, sampai, set) {
       ${lapTtd(set, sampai)}
     </div>`).join('');
   const body = lembar || `<p class="catatan">Tidak ada mutasi akun pada periode ini.</p>`;
-  bukaCetakLaporan({ set, judul: 'BUKU BESAR', periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai, ttd: false,
-    catatan: 'Bagian akun pemasukan: Debet = pemasukan, Kredit = pengeluaran dari akun tersebut · bagian akun pengeluaran: Debet = beban periode.' });
+  const o = { set, judul: 'BUKU BESAR', periodeTeks, body, tglTtd: sampai, ttd: false,
+    sembunyikanJudul: sec.length > 0,
+    catatan: 'Bagian akun pemasukan: Debet = pemasukan, Kredit = pengeluaran dari akun tersebut · bagian akun pengeluaran: Debet = beban periode.' };
+  return kumpul ? o : bukaCetakLaporan(o);
 }
 
 /* ---------- 7/9. JURNAL KAS MASUK & KELUAR ---------- */
-async function lapJurnalKas(dari, sampai, set, arah) {
+async function lapJurnalKas(dari, sampai, set, arah, kumpul) {
   const jr = await API.get('/api/jurnal?' + new URLSearchParams({ sampai }));
   const sebelum = (jr || []).filter(x => String(x.tanggal) < dari);
   const saldoAwal = sebelum.reduce((a, x) => a + (x.arah === 'keluar' ? -1 : 1) * (Number(x.nominal) || 0), 0);
-  /* saldo berjalan dihitung atas SELURUH transaksi periode (masuk & keluar) supaya kolom
-     Saldo = saldo kas pesantren sebenarnya & saldo akhir = saldo akhir Jurnal Umum (pondok + khusus) —
+  /* kolom Saldo = saldo awal + akumulasi PEMASUKAN saja (uang keluar TIDAK mengurangi) —
+     tidak pernah minus walau saldo kas riil negatif (dasar pemilihan user: hanya uang masuk);
      baris yang ditampilkan tetap hanya transaksi arah laporan ini */
   const periode = (jr || []).filter(x => String(x.tanggal) >= dari).reverse();
-  let run = saldoAwal, total = 0;
+  const run0 = Math.max(0, saldoAwal);
+  let run = run0, total = 0;
   const baris = [];
   periode.forEach(x => {
     const n = Number(x.nominal) || 0;
-    run += (x.arah === 'keluar' ? -n : n);
+    if (x.arah !== 'keluar') { run += n; }
     if ((x.arah === 'keluar') !== (arah === 'keluar')) return;
     total += n;
     const no = arah === 'keluar' ? (x.no_bkk || '') : (x.no_bkm || '');
@@ -8387,17 +8441,18 @@ async function lapJurnalKas(dari, sampai, set, arah) {
       <th class="c">Tanggal</th><th class="c">${arah === 'keluar' ? 'No. BKK' : 'No. BKM'}</th><th>Keterangan</th><th class="c">Jenis</th>
       <th class="n">${arah === 'keluar' ? 'Kredit (Rp)' : 'Debet (Rp)'}</th><th class="n">Saldo (Rp)</th>
     </tr></thead>
-    <tbody><tr class="buka"><td colspan="5">Saldo Awal Periode</td><td class="n">${lp2(saldoAwal)}</td></tr>
+    <tbody><tr class="buka"><td colspan="5">Saldo Awal Periode</td><td class="n">${lp2(run0)}</td></tr>
     ${baris.length ? baris.join('') : `<tr><td colspan="6" class="kosong">Tidak ada transaksi kas ${arah} pada periode ini.</td></tr>`}</tbody>
     <tfoot><tr class="tot"><td colspan="4">Total Kas ${arah === 'keluar' ? 'Keluar' : 'Masuk'} Periode</td><td class="n">${lp2(total)}</td><td class="n">${lp2(run)}</td></tr></tfoot></table>`;
-  bukaCetakLaporan({ set, judul, periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
-    catatan: 'Kolom Saldo = saldo kas pesantren sebenarnya pada tanggal transaksi (seluruh masuk − keluar) sehingga Total = saldo akhir Jurnal Umum (Kas Pondok + Kas Khusus) · baris hanya memuat transaksi arah ini, jadi saldo baris terakhir dapat berbeda dari Total.' });
+  const o = { set, judul, periodeTeks: lpPeriodeTeks(dari, sampai), body, tglTtd: sampai,
+    catatan: 'Kolom Saldo = saldo awal periode (dibulatkan tidak kurang dari 0) + akumulasi PEMASUKAN s/d tanggal transaksi — pengeluaran tidak mengurangi sehingga tidak pernah minus · baris hanya memuat transaksi arah laporan ini · Total = total transaksi arah ini.' };
+  return kumpul ? o : bukaCetakLaporan(o);
 }
 
 /* ---------- KWITANSI KAS — kumpulan dokumen kwitansi per halaman (arah: masuk = BKM, keluar = BKK) ---------- */
-/** CSS cetak 3 kwitansi per halaman — F4 potrait margin 0,5 cm, warna tetap; 1 lembar = tepat 3 kwitansi */
-const KW3_CSS = `
-@page { size: 215mm 330mm; margin: 0.5cm; }
+/** Layout 3 kwitansi per halaman (TANPA @page — ukuran kertas ditentukan pemanggil: single =
+    KW3_CSS potrait, cetak semua = halaman bernama kit-dok pada CSS_KITAB) */
+const KW3_LAYOUT = `
 *, *::before, *::after { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 html, body { margin:0; padding:0; background:#fff; }
 .kw3-hal { display:flex; flex-direction:column; height:319mm; width:205mm; margin:0 auto; page-break-after: always; break-after: page;
@@ -8406,6 +8461,11 @@ html, body { margin:0; padding:0; background:#fff; }
 .kw3-slot { flex:1 1 0; min-height:0; overflow:hidden; position:relative; }
 .kw3-slot .kw-receipt { transform-origin: top left; border-radius:0; margin:0; }
 `;
+
+/** CSS cetak 3 kwitansi per halaman — F4 potrait margin 0,5 cm, warna tetap; 1 lembar = tepat 3 kwitansi */
+const KW3_CSS = `
+@page { size: 215mm 330mm; margin: 0.5cm; }
+${KW3_LAYOUT}`;
 
 /** Paksa muat 3 kwitansi tiap halaman: skala tiap kwitansi (transform) agar pas memenuhi slot-nya */
 function fitKwitansi3(doc) {
@@ -8431,7 +8491,7 @@ function fitKwitansi3(doc) {
   } catch (e) {}
 }
 
-async function lapKwitansi(dari, sampai, set, arah, mode) {
+async function lapKwitansi(dari, sampai, set, arah, mode, kumpul) {
   let masuk = [];
   let keluar = [];
 
@@ -8466,7 +8526,7 @@ async function lapKwitansi(dari, sampai, set, arah, mode) {
   const dok = arah === 'masuk'
     ? masuk.map(x => kwReceiptHTML(x, set))
     : keluar.map(j => kwBkkHTML(j, set));
-  if (!dok.length) { return toast('Tidak ada kwitansi kas ' + arah + ' pada periode ini', 'error'); }
+  if (!dok.length) { if (kumpul) { return null; } return toast('Tidak ada kwitansi kas ' + arah + ' pada periode ini', 'error'); }
 
   /* mode '3': paksakan 3 kwitansi per halaman F4 potrait, sisanya halaman terakhir */
   const mode3 = mode === '3';
@@ -8478,6 +8538,13 @@ async function lapKwitansi(dari, sampai, set, arah, mode) {
     }
   } else {
     hal = dok.map(h => `<div class="kw-hal">${h}</div>`);
+  }
+
+  /* mode kumpul (cetak semua): serahkan fragmen — kop/judul laporan tingkat atas & kertas
+     diatur pemanggil; kwitansi sudah berkop sendiri jadi polos */
+  if (kumpul) {
+    return { polos: true, set, judul: arah === 'keluar' ? 'KWITANSI KAS KELUAR' : 'KWITANSI KAS MASUK',
+      periodeTeks: lpPeriodeTeks(dari, sampai), body: hal.join('\n'), tglTtd: sampai, ttd: false, kertas: 'dok' };
   }
 
   let css = '';
@@ -8519,7 +8586,206 @@ ${hal.join('\n')}
     : `Membuka ${hal.length} kwitansi kas ${arah} — pilih printer atau "Simpan sebagai PDF"`);
 }
 
-/* ---------- halaman pemilih: 11 jenis laporan ---------- */
+/* =========================================================
+   CETAK SEMUA — satu buku laporan: cover depan → cover samping →
+   (pemisah + laporan) × 12 → cover belakang.
+   Kertas campur lewat CSS named page (sudah teruji di browser ini):
+   laporan utama F4 landscape, kwitansi 3/halaman & slip F4 potrait,
+   cover/pemisah full-bleed sesuai gambar.
+   ========================================================= */
+
+/** CSS kitab cetak semua — dimuat SETELAH style.css + CSS_LP; @page bernama per jenis halaman.
+    kit-dok = 215 mm agar muat kw3-hal (205 mm) maupun .surat (200 mm) selebar isi halaman. */
+const CSS_KITAB = `
+@page { size: 330mm 215mm; margin: 0.5cm; }
+@page kit-cover { size: 210mm 330mm; margin: 0; }
+@page kit-pmlp { size: 330mm 215mm; margin: 0; }
+@page kit-pmdok { size: 210mm 330mm; margin: 0; }
+@page kit-lp { size: 330mm 215mm; margin: 0.5cm; }
+@page kit-dok { size: 215mm 330mm; margin: 0.5cm; }
+*, *::before, *::after { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+html, body { margin:0; padding:0; background:#fff; color:#111827; }
+body > *:last-child { page-break-after: auto !important; break-after: auto !important; }
+.hal-cover { page: kit-cover; width:210mm; height:330mm; box-sizing:border-box;
+  page-break-after: always; break-after: page;
+  background-size: cover; background-position: center; background-repeat: no-repeat; }
+.hal-samping { page: kit-cover; width:210mm; height:330mm; box-sizing:border-box;
+  page-break-after: always; break-after: page;
+  background:#fff; display:flex; align-items:center; justify-content:center; }
+.hal-samping .strip { height:330mm; background-size:100% 100%; background-repeat:no-repeat; }
+.hal-pemisah { display:flex; align-items:center; justify-content:center; text-align:center;
+  box-sizing:border-box; page-break-after: always; break-after: page;
+  background-size: cover; background-position: center; background-repeat: no-repeat; }
+.hal-pemisah.p-mlp { page: kit-pmlp; width:330mm; height:215mm; }
+.hal-pemisah.p-mdok { page: kit-pmdok; width:210mm; height:330mm; }
+.hal-pemisah h1 { font-family:Arial,Helvetica,sans-serif; font-size:30px; font-weight:800;
+  text-transform:uppercase; letter-spacing:1px; margin:0 0 10px; }
+.hal-pemisah p { font-family:Arial,Helvetica,sans-serif; font-size:17px; font-weight:700;
+  text-transform:uppercase; margin:0; }
+.hal-pemisah.gelap h1, .hal-pemisah.gelap p { color:#0f172a; }
+.hal-pemisah.terang h1, .hal-pemisah.terang p { color:#fff; text-shadow:0 2px 12px rgba(0,0,0,.65); }
+.hal-lp { page: kit-lp; page-break-after: always; break-after: page; }
+.hal-dok { page: kit-dok; page-break-after: always; break-after: page; }
+.hal-lp > *:last-child, .hal-dok > *:last-child { page-break-after: auto; break-after: auto; }
+.surat { page-break-after: always; break-after: page; box-shadow:none; border:0; border-radius:0;
+  width:200mm; max-width:200mm; margin:0 auto; }
+.surat:last-child { page-break-after: auto; break-after: auto; }
+`;
+
+/** Satu halaman cover full-bleed potrait (210×330) — TANPA teks: judul laporan & periode
+    hanya tampil di halaman pemisah supaya tidak menimpa gambar cover */
+function halCover(bg) {
+  return `<div class="hal-cover" style="background-image:url('${esc(bg)}')"></div>`;
+}
+
+/** Cover samping (punggung buku): strip vertikal di tengah halaman potrait —
+    lebar strip dihitung dari rasio asli gambar supaya proporsional (bila gagal muat: 55 mm) */
+async function halSamping(bg) {
+  let lebar = 55;
+  try {
+    const dim = await new Promise((res) => {
+      const im = new Image();
+      im.onload = () => res([im.naturalWidth, im.naturalHeight]);
+      im.onerror = () => res(null);
+      im.src = bg;
+    });
+    if (dim && dim[1] > 0) {
+      lebar = Math.min(200, Math.max(10, Math.round(330 * dim[0] / dim[1] * 10) / 10));
+    }
+  } catch (e) {}
+  return `<div class="hal-samping"><div class="strip" style="background-image:url('${esc(bg)}');width:${lebar}mm"></div></div>`;
+}
+
+/** Kecerahan rata-rata gambar → 'terang' | 'gelap' (dipakai memilih warna teks pemisah) */
+async function terangAtauGelap(url) {
+  try {
+    const im = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = () => rej(new Error('gambar gagal'));
+      i.src = url;
+    });
+    const cv = document.createElement('canvas');
+    cv.width = 24; cv.height = 24;
+    const g = cv.getContext('2d');
+    g.drawImage(im, 0, 0, 24, 24);
+    const d = g.getImageData(0, 0, 24, 24).data;
+    let sum = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]; n++;
+    }
+    return (sum / n) < 130 ? 'terang' : 'gelap';
+  } catch (e) { return 'gelap'; }
+}
+
+/** Halaman pemisah: judul laporan + periode (terisi otomatis) di atas latar opsional —
+    tanpa latar = halaman putih teks gelap; latar gelap → teks putih, terang → teks gelap */
+async function halPemisah(judul, periodeTeks, kelas, bg) {
+  let mode = 'gelap';
+  if (bg) { mode = await terangAtauGelap(bg); }
+  const gaya = bg ? ` style="background-image:url('${esc(bg)}')"` : '';
+  return `<div class="hal-pemisah ${kelas} ${mode}"${gaya}><div><h1>${esc(judul || '')}</h1><p>${esc(periodeTeks || '')}</p></div></div>`;
+}
+
+/** Peta id laporan → pembuatnya (arg ke-4 = kumpul: kembalikan objek laporan alih-alih mencetak) —
+    urut = urutan halaman pada DAFTAR halaman cetak; slip ditambahkan terpisah oleh pemanggil */
+const PETA_LAP = {
+  keuangan: (a, b, s, k) => lapKeuangan(a, b, s, k),
+  saldo: (a, b, s, k) => lapSaldo(a, b, s, k),
+  hutang: (a, b, s, k) => lapHutang(a, b, s, k),
+  jpondok: (a, b, s, k) => lapJurnalUmum(a, b, s, 'pondok', k),
+  jkhusus: (a, b, s, k) => lapJurnalUmum(a, b, s, 'khusus', k),
+  rekap: (a, b, s, k) => lapRekapSantri(a, b, s, k),
+  besar: (a, b, s, k) => lapBukuBesar(a, b, s, k),
+  jmasuk: (a, b, s, k) => lapJurnalKas(a, b, s, 'masuk', k),
+  kmasuk: (a, b, s, k) => lapKwitansi(a, b, s, 'masuk', '3', k),
+  jkeluar: (a, b, s, k) => lapJurnalKas(a, b, s, 'keluar', k),
+  kkeluar: (a, b, s, k) => lapKwitansi(a, b, s, 'keluar', '3', k),
+};
+
+/** Cetak SEMUA laporan jadi SATU buku: cover depan → cover samping → (pemisah + laporan) × N →
+    cover belakang. Pemisah otomatis membawa judul + periode. Cover boleh kosong (dilewati +
+    diingatkan). Slip gaji & kwitansi tetap potrait lewat halaman bernama kit-dok. */
+async function cetakSemuaLaporan(dari, sampai, set, bidSlip) {
+  const s = set || {};
+  const cvD = s.cover_depan ? absUrl(s.cover_depan) : '';
+  const cvS = s.cover_samping ? absUrl(s.cover_samping) : '';
+  const cvB = s.cover_belakang ? absUrl(s.cover_belakang) : '';
+  const cvP = s.cover_pemisah ? absUrl(s.cover_pemisah) : '';
+  /* preload seluruh gambar latar dulu — background-image tidak terlihat doc.images */
+  await Promise.all([cvD, cvS, cvB, cvP].filter(Boolean).map(u => new Promise(res => {
+    const im = new Image(); im.onload = () => res(); im.onerror = () => res(); im.src = u;
+  })));
+  let css = '';
+  try { css = await cssUntukRender(); } catch (e) {}
+
+  /* kumpulkan seluruh laporan (slip terakhir) — gagal sementara (API error) diulang sekali
+     supaya satu laporan tidak hilang diam-diam dari buku */
+  const kumpulDenganUlang = async (fn) => {
+    for (let coba = 0; ; coba++) {
+      try { return { o: await fn() }; }
+      catch (e) {
+        if (coba >= 1) { return { gagal: e }; }
+        await new Promise(r => setTimeout(r, 700));
+      }
+    }
+  };
+  const specs = [];
+  for (const id of Object.keys(PETA_LAP)) {
+    const r = await kumpulDenganUlang(() => PETA_LAP[id](dari, sampai, s, true));
+    if (r.gagal) { console.warn('Laporan dilewati: ' + id, r.gagal); }
+    else if (r.o) { specs.push(r.o); }
+  }
+  if (bidSlip) {
+    const r = await kumpulDenganUlang(() => cetakSlipSemua({ id: bidSlip }, true));
+    if (r.gagal) { console.warn('Slip dilewati', r.gagal); }
+    else if (r.o) { specs.push(r.o); }
+  }
+  if (!specs.length) { throw new Error('Tidak ada laporan yang bisa dicetak pada periode ini'); }
+
+  /* susun halaman buku */
+  const bagian = [];
+  if (cvD) { bagian.push(halCover(cvD)); }
+  if (cvS) { bagian.push(await halSamping(cvS)); }
+  for (const o of specs) {
+    const dok = o.kertas === 'dok';
+    bagian.push(await halPemisah(o.judul, o.periodeTeks, dok ? 'p-mdok' : 'p-mlp', cvP));
+    bagian.push(`<div class="${dok ? 'hal-dok' : 'hal-lp'}">${isiLaporanHtml(o)}</div>`);
+  }
+  if (cvB) { bagian.push(halCover(cvB)); }
+
+  const w = window.open('', '_blank');
+  if (!w) { throw new Error('Jendela cetak diblokir browser — izinkan pop-up lalu coba lagi'); }
+  const doc = w.document;
+  doc.open();
+  doc.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Buku Laporan Keuangan — ${esc(s.nama_pesantren || '')}</title>
+<style>${css}</style>
+<style>${CSS_LP}</style>
+<style>${KW3_LAYOUT}</style>
+<style>${CSS_KITAB}</style></head><body>
+${bagian.join('\n')}
+</body></html>`);
+  doc.close();
+  w.focus();
+  const siap = () => {
+    try { fitKwitansi3(doc); } catch (e) {}
+    if (specs.some(o => o.zoomSlip)) { try { pasangZoomSlip(doc); } catch (e) {} }
+  };
+  try { w.addEventListener('beforeprint', siap); } catch (e) {}
+  (async () => {
+    try { await tungguGambar(doc, 8000); } catch (e) {}
+    try { if (doc.fonts && doc.fonts.ready) { await doc.fonts.ready; } } catch (e) {}
+    siap();
+    setTimeout(() => { try { w.print(); } catch (e) {} }, 300);
+  })();
+  const tanpaCover = !cvD && !cvB;
+  toast(`Membuka buku ${specs.length} laporan${(cvD || cvB) ? ' + cover' : ''}`
+    + `${tanpaCover ? ' — cover belum diunggah (unggah lewat kartu 🖼️ di bawah)' : ''}`
+    + ' — pilih printer atau "Simpan sebagai PDF"');
+  return true;
+}
+
+/* ---------- halaman pemilih: 12 jenis laporan ---------- */
 async function pageLaporanCetak() {
   const awal = thisMonth() + '-01';
   if (!STATE.lapCetak) STATE.lapCetak = { dari: awal, sampai: today() };
@@ -8545,6 +8811,20 @@ async function pageLaporanCetak() {
     { id: 'kkeluar', no: 11, ico: '📑', nama: 'Kwitansi Kas Keluar', desc: 'Kumpulan dokumen kwitansi pengeluaran (BKK) — pengeluaran kas khusus dikecualikan — 1 lembar F4 potrait berisi 3 kwitansi (opsi: 1/halaman F4 landscape)' },
     { id: 'slip', no: 12, ico: '💼', nama: 'Slip Gaji', desc: 'Slip BUKTI PENGELUARAN KAS per periode — pilih periode lalu cetak semua slip' },
   ];
+  /* slot unggah satu cover — pilih → kompres → PUT pengaturan LANGSUNG (bukan dataset:
+     halaman render ulang saat tanggal berubah sehingga b64 di memori akan hilang) */
+  const slotCover = (f, lbl, hint) => `
+    <div style="min-width:235px;flex:1">
+      <strong style="font-size:13px">${lbl}</strong>
+      <div class="upload-row" style="margin-top:6px;align-items:center">
+        <img class="up-prev" id="cv-${f}-prev" src="${set[f] ? esc(absUrl(set[f])) : ''}" ${set[f] ? '' : 'hidden'} alt="${esc(lbl)}" style="height:64px;width:auto;object-fit:cover;border:1px solid var(--border);border-radius:6px">
+        <input type="file" id="cv-${f}-file" accept="image/*" hidden>
+        <button type="button" class="btn btn-sm" id="cv-${f}-pick">Pilih gambar</button>
+        <button type="button" class="btn btn-sm btn-danger" id="cv-${f}-del" ${set[f] ? '' : 'hidden'}>Hapus</button>
+      </div>
+      <div class="hint">${hint}</div>
+    </div>`;
+
   $('#content').innerHTML = `
     <div class="print-head">
       <h2>${esc(set.nama_pesantren)}</h2>
@@ -8556,6 +8836,7 @@ async function pageLaporanCetak() {
       <div class="field"><label>Dari</label><input type="date" id="lc-dari" value="${esc(f.dari)}"></div>
       <div class="field"><label>Sampai</label><input type="date" id="lc-sampai" value="${esc(f.sampai)}"></div>
       <button class="btn" id="lc-bulan">📅 Bulan Ini</button>
+      <button class="btn btn-primary" id="lc-semua">📚 Cetak Semua + Cover</button>
       <button class="btn" id="lc-kembali">← Laporan Keuangan</button>
       <span class="grow"></span>
       <span class="muted" style="font-size:12px">Periode berlaku untuk seluruh laporan · Slip Gaji memakai periode pada kartunya</span>
@@ -8580,6 +8861,17 @@ async function pageLaporanCetak() {
           <button class="btn" style="width:100%;margin-top:6px" data-lc3="${x.id}" title="1 kwitansi per halaman F4 landscape">🖨️ 1/Halaman (F4 Landscape)</button>` : ''}
         </div>
       </div>`).join('')}
+    </div>
+
+    <div class="card no-print mt">
+      <div class="card-head"><h3>🖼️ Cover &amp; Pemisah Buku Laporan</h3>
+        <span class="muted" style="font-size:12px">dipakai tombol <strong>📚 Cetak Semua + Cover</strong> — cover potrait tanpa teks (judul laporan hanya di pemisah), pemisah otomatis membawa nama laporan + periode</span></div>
+      <div class="card-pad flex" style="gap:16px;flex-wrap:wrap;align-items:flex-start">
+        ${slotCover('cover_depan', '🖼️ Cover Depan', 'halaman pembuka full-bleed')}
+        ${slotCover('cover_samping', '📐 Cover Samping (punggung)', 'strip vertikal di tengah halaman potrait')}
+        ${slotCover('cover_belakang', '🖼️ Cover Belakang', 'halaman penutup full-bleed')}
+        ${slotCover('cover_pemisah', '📑 Latar Pemisah (opsional)', 'latar tiap pemisah — teks judul + periode tetap tampil')}
+      </div>
     </div>`;
 
   const apply = () => {
@@ -8591,19 +8883,6 @@ async function pageLaporanCetak() {
   $('#lc-bulan').onclick = () => { STATE.lapCetak = { dari: awal, sampai: today() }; pageLaporanCetak(); };
   $('#lc-kembali').onclick = () => { location.hash = '#/laporan'; };
 
-  const PETA = {
-    keuangan: lapKeuangan,
-    saldo: lapSaldo,
-    hutang: lapHutang,
-    jpondok: (a, b, s) => lapJurnalUmum(a, b, s, 'pondok'),
-    jkhusus: (a, b, s) => lapJurnalUmum(a, b, s, 'khusus'),
-    rekap: lapRekapSantri,
-    besar: lapBukuBesar,
-    jmasuk: (a, b, s) => lapJurnalKas(a, b, s, 'masuk'),
-    kmasuk: (a, b, s) => lapKwitansi(a, b, s, 'masuk', '3'),
-    jkeluar: (a, b, s) => lapJurnalKas(a, b, s, 'keluar'),
-    kkeluar: (a, b, s) => lapKwitansi(a, b, s, 'keluar', '3'),
-  };
   $$('[data-lc]').forEach(btn => {
     btn.onclick = async () => {
       const id = btn.dataset.lc;
@@ -8617,7 +8896,7 @@ async function pageLaporanCetak() {
         finally { btn.disabled = false; }
         return;
       }
-      const fn = PETA[id];
+      const fn = PETA_LAP[id];
       if (!fn) { return; }
       const label = btn.textContent;
       btn.disabled = true;
@@ -8638,6 +8917,57 @@ async function pageLaporanCetak() {
       finally { btn.disabled = false; }
     };
   });
+
+  /* --- cover & pemisah: pilih → kompres → PUT pengaturan langsung --- */
+  const pasangCover = (f) => {
+    const bPick = $('#cv-' + f + '-pick'), bFile = $('#cv-' + f + '-file'),
+      bPrev = $('#cv-' + f + '-prev'), bDel = $('#cv-' + f + '-del');
+    if (!bPick || !bFile) return;
+    bPick.onclick = () => bFile.click();
+    bFile.onchange = async () => {
+      const file = bFile.files[0];
+      bFile.value = '';
+      if (!file) return;
+      if (!/^image\//i.test(file.type || '')) return toast('File harus berupa gambar', 'error');
+      if (file.size > 12 * 1024 * 1024) return toast('Ukuran gambar maks 12 MB', 'error');
+      const label = bPick.textContent;
+      bPick.disabled = true; bPick.textContent = 'Memproses…';
+      try {
+        /* sisi maks 2000 px (F4 ~1950 px @150 dpi), body b64 dibatasi ~1,8 MB */
+        const b64 = await gambarKeDataUri(file, 2000, 1800);
+        const r = await API.put('/api/pengaturan', { [f + '_b64']: b64 });
+        if (!r || !r[f]) throw new Error('Server menolak gambar — coba gambar lain');
+        set[f] = r[f];
+        bPrev.src = r[f]; bPrev.hidden = false;
+        if (bDel) bDel.hidden = false;
+        toast('Cover tersimpan — siap dipakai Cetak Semua');
+      } catch (e) { toast(e.message || 'Gagal mengunggah cover', 'error'); }
+      finally { bPick.disabled = false; bPick.textContent = label; }
+    };
+    if (bDel) bDel.onclick = async () => {
+      bDel.disabled = true;
+      try {
+        await API.put('/api/pengaturan', { [f]: '' });
+        delete set[f];
+        bPrev.removeAttribute('src'); bPrev.hidden = true; bDel.hidden = true;
+        toast('Cover dihapus');
+      } catch (e) { toast(e.message || 'Gagal menghapus cover', 'error'); }
+      finally { if (bDel.isConnected) bDel.disabled = false; }
+    };
+  };
+  ['cover_depan', 'cover_samping', 'cover_belakang', 'cover_pemisah'].forEach(pasangCover);
+
+  /* --- Cetak Semua: satu buku berisi cover + seluruh laporan + slip --- */
+  const bSemua = $('#lc-semua');
+  if (bSemua) bSemua.onclick = async () => {
+    const bid = $('#lc-slip') ? $('#lc-slip').value : '';
+    const label = bSemua.textContent;
+    bSemua.disabled = true;
+    bSemua.textContent = '⏳ Menyiapkan buku…';
+    try { await cetakSemuaLaporan(f.dari, f.sampai, set, bid); }
+    catch (e) { toast(e.message || 'Gagal menyiapkan cetak semua', 'error'); }
+    finally { bSemua.disabled = false; bSemua.textContent = label; }
+  };
 }
 
 /* =========================================================
@@ -9007,6 +9337,40 @@ async function cetakKwitansiCanvas(buatCanvas) {
    CSS halaman di-embed tanpa blok @media → SVG foreignObject
    → canvas skala 2 → JPEG. Dipakai utk cetak, unduh JPG & lampiran WA.
    ========================================================= */
+/* File → data URL terkompresi — dipakai unggah gambar pengaturan (default 900 px / 600 KB)
+   & cover laporan (2000 px / 1800 KB). PNG/WebP/GIF/SVG boleh transparan → latar putih
+   hanya utk JPEG; PNG yang membengkak diturunkan dimensinya sampai muat batas KB. */
+function gambarKeDataUri(file, maks = 900, batasKb = 600) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => {
+      URL.revokeObjectURL(url);
+      try {
+        const skala = Math.min(1, maks / Math.max(im.naturalWidth, im.naturalHeight));
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(im.naturalWidth * skala));
+        cv.height = Math.max(1, Math.round(im.naturalHeight * skala));
+        const g = cv.getContext('2d');
+        const pakaiPng = !/^image\/jpe?g$/i.test(file.type || '');
+        if (!pakaiPng) { g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); }
+        g.drawImage(im, 0, 0, cv.width, cv.height);
+        let out = cv.toDataURL(pakaiPng ? 'image/png' : 'image/jpeg', 0.85);
+        for (let i = 0; i < 6 && out.length > batasKb * 1024; i++) {
+          cv.width = Math.max(1, Math.round(cv.width * 0.65));
+          cv.height = Math.max(1, Math.round(cv.height * 0.65));
+          g.drawImage(im, 0, 0, cv.width, cv.height);
+          out = cv.toDataURL(pakaiPng ? 'image/png' : 'image/jpeg', 0.85);
+        }
+        if (out.length > 4 * 1024 * 1024) return reject(new Error('Gambar terlalu besar — pilih gambar lain'));
+        resolve(out);
+      } catch (e) { reject(new Error('Gagal memproses gambar: ' + (e.message || e))); }
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('File bukan gambar yang bisa dibaca')); };
+    im.src = url;
+  });
+}
+
 let cssRenderCache = '';
 async function cssUntukRender() {
   if (cssRenderCache) return cssRenderCache;
@@ -9828,42 +10192,8 @@ async function pagePengaturan() {
       </p>
     </div>`;
 
-  /* --- unggah gambar (logo / TTD / cap) ---
-     Gambar dikompres dulu di browser (maks sisi 900px, PNG/JPEG) supaya body JSON
-     tetap kecil — upload besar sering ditolak server (post_max_size) dan dulu
-     gagal diam-diam dengan toast "tersimpan" palsu. */
-  const gambarKeDataUri = (file) => new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const im = new Image();
-    im.onload = () => {
-      URL.revokeObjectURL(url);
-      try {
-        const maks = 900;
-        const skala = Math.min(1, maks / Math.max(im.naturalWidth, im.naturalHeight));
-        const cv = document.createElement('canvas');
-        cv.width = Math.max(1, Math.round(im.naturalWidth * skala));
-        cv.height = Math.max(1, Math.round(im.naturalHeight * skala));
-        const g = cv.getContext('2d');
-        /* PNG/WebP/GIF/SVG boleh punya transparansi → latar putih hanya utk JPEG */
-        const pakaiPng = !/^image\/jpe?g$/i.test(file.type || '');
-        if (!pakaiPng) { g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); }
-        g.drawImage(im, 0, 0, cv.width, cv.height);
-        let out = cv.toDataURL(pakaiPng ? 'image/png' : 'image/jpeg', 0.85);
-        /* PNG bisa membengkak → turunkan dimensi sampai muat ~600 KB */
-        for (let i = 0; i < 3 && out.length > 600 * 1024; i++) {
-          cv.width = Math.max(1, Math.round(cv.width * 0.65));
-          cv.height = Math.max(1, Math.round(cv.height * 0.65));
-          g.drawImage(im, 0, 0, cv.width, cv.height);
-          out = cv.toDataURL(pakaiPng ? 'image/png' : 'image/jpeg', 0.85);
-        }
-        if (out.length > 4 * 1024 * 1024) return reject(new Error('Gambar terlalu besar — pilih gambar lain'));
-        resolve(out);
-      } catch (e) { reject(new Error('Gagal memproses gambar: ' + (e.message || e))); }
-    };
-    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('File bukan gambar yang bisa dibaca')); };
-    im.src = url;
-  });
-
+  /* --- unggah gambar (logo / TTD / cap): gambarKeDataUri kini fungsi global (dipakai juga
+         utk cover laporan pada halaman Cetak) --- */
   const pasangUnggah = (pick, file, prev) => {
     const bPick = $('#' + pick), bFile = $('#' + file), bPrev = $('#' + prev);
     if (!bPick || !bFile || !bPrev) return;
