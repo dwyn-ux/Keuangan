@@ -1067,7 +1067,7 @@ async function kirimInfoWaWali(noBkm, namaFallback) {
     const hp = String(it.no_wa || '').trim();
     if (!hp) return toast('Info WA wali dilewati — belum ada No WA untuk santri ini (isi di Data Santri)');
     const set = await API.get('/api/pengaturan');
-    const gambar = cvKompres(await kwitansiCanvas(it, set));
+      const gambar = (await kwitansiCanvas(it, set)).toDataURL('image/png');
     const rincian = (it.items || []).map(i => '• ' + (i.label_tagihan || i.akun || 'Pembayaran') + ' — ' + fmt(i.nominal)).join('\n');
     const pesan = [
       'Assalamualaikum Wr. Wb.' + (it.nama ? ' ' + it.nama : ''),
@@ -9614,39 +9614,6 @@ async function kwitansiCanvas(x, set, _W, _imgs, _k) {
   return out;
 }
 
-/* Kompres salinan kwitansi yang DIKIRIM WhatsApp dan DISIMPAN server (data/kwitansi)
-   agar berkas di hosting tak membengkak — target ≤ maksKb (default 100 KB).
-   Cetak, Simpan PNG dan pratinjau tetap memakai kanvas penuh; hanya salinan ini
-   yang disusutkan. Ukuran PNG hampir sebanding luas piksel, jadi skala awal
-   dihitung dari akar rasio byte lalu diperiksa ulang — biasanya cukup 1-2 encode.
-   PNG dipilih atas JPEG: pada kwitansi (garis titik-titik rapat) PNG tanpa
-   artefak kira-kira seukuran JPEG q0.82, sedangkan JPEG meninggalkan bayangan
-   di sekitar teks yang justru terlihat saat dicetak. */
-function cvKompres(cv, maksKb = 100) {
-  const byteLen = (u) => Math.round((u.length - u.indexOf(',') - 1) * 3 / 4);
-  const maks = maksKb * 1024;
-  const ukur = (c) => { const u = c.toDataURL('image/png'); return { u, n: byteLen(u) }; };
-  let c = cv;
-  let { u: out, n } = ukur(c);
-  if (n <= maks) return out;
-  const susut = (src, f) => {
-    const t = document.createElement('canvas');
-    t.width = Math.max(320, Math.round(src.width * f));
-    t.height = Math.max(200, Math.round(src.height * f));
-    const g = t.getContext('2d');
-    g.fillStyle = '#fff'; g.fillRect(0, 0, t.width, t.height);
-    g.drawImage(src, 0, 0, t.width, t.height);
-    return t;
-  };
-  c = susut(c, Math.min(0.9, Math.sqrt(maks / n) * 0.92));
-  ({ u: out, n } = ukur(c));
-  for (let i = 0; i < 8 && n > maks; i++) {
-    c = susut(c, 0.85);
-    ({ u: out, n } = ukur(c));
-  }
-  return out;
-}
-
 /* Cetak = gambar dokumen (JPG/PNG) lewat #kw-print-img — sama dgn tampilan pratinjau */
 function cetakDokumenGambar(src, alt) {
   return new Promise((resolve) => {
@@ -10390,7 +10357,7 @@ async function pageKwitansi() {
     btnWa.disabled = true;
     try {
       const pesan = `Assalamualaikum.${it.nama ? ' ' + it.nama : ''}\nTerlampir kwitansi penerimaan No. ${it.no_bkm} sebesar ${fmt(it.nominal)}${it.label_tagihan ? ' untuk ' + it.label_tagihan : ''}.\n- ${set.nama_pesantren}`;
-      const gambar = cvKompres(await kwitansiCanvas(it, set));
+    const gambar = (await kwitansiCanvas(it, set)).toDataURL('image/png');
       await API.post('/api/kwitansi', {
         act: 'kirim-wa', no_bkm: it.no_bkm,
         nama: it.nama || '', no_hp: hp,
