@@ -6,6 +6,20 @@ data/wa.json
 data/pembagian/
 data/tahun/
 
+# Gambar runtime (bukti jurnal, PNG kwitansi, JPG surat & slip gaji) — bukan bagian kode
+data/kwitansi/
+data/surat/
+data/gaji/
+assets/img/bukti_transfer_*
+assets/img/bukti_nota_*
+assets/img/ttd_penerima_*
+
+# Arsip Google Drive — kunci service account & indeks (RAHASIA: jangan ikut terbit)
+data/gdrive-sa.json
+data/gdrive-token.json
+data/gdrive-index.json
+data/gdrive-jalan.txt
+
 # Bot WhatsApp (Node.js)
 bot/node_modules/
 bot/sesi/

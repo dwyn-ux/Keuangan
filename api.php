@@ -6,6 +6,7 @@
  */
 require __DIR__ . '/db.php';
 require __DIR__ . '/pdf.php';
+require __DIR__ . '/gdrive.php';
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -54,7 +55,7 @@ function versi_kode(): string {
     if ($v !== null) { return $v; }
     /* file yang membentuk tampilan & API — daftarkan juga bila menambah file kode baru
        (folder data/ TIDAK ikut: mengubah data lewat aplikasi bukan "pembaruan kode") */
-    $berkas = ['index.html', 'api.php', 'db.php', 'pdf.php', 'slip.html',
+    $berkas = ['index.html', 'api.php', 'db.php', 'pdf.php', 'slip.html', 'gdrive.php',
                'assets/style.css', 'assets/app.js', 'assets/charts.js', 'assets/qrcode.min.js'];
     $h = '';
     foreach ($berkas as $f) {
@@ -489,6 +490,9 @@ function auth_publik(string $p, string $method, ?string $act, array $body): bool
     /* sidik jari versi kode — halaman (termasuk layar login) perlu tahu ada pembaruan
        setelah git pull, jadi dibuka tanpa login & tanpa membaca data apa pun */
     if ($p === 'versi') { return true; }
+    /* gambar bukti/nota/ttd — setara file statis assets/img, dipakai <img> tanpa sesi;
+       bila file lokal sudah dipangkas, server mengambilnya lagi dari Google Drive */
+    if ($p === 'aset' && $method === 'GET') { return true; }
     if ($p === 'wa') {
         if ($method === 'POST' && (string)($body['act'] ?? '') === 'rekap') { return false; }  // antre rekap = admin
         if ($method === 'GET' && $act === 'bridge') { return false; }                         // pakai key bridge
@@ -604,6 +608,29 @@ $PENGGUNA_LAMA = isset($db['pengguna']) && is_array($db['pengguna']) ? $db['peng
 if ($p === 'versi') {
     if ($method !== 'GET') { fail('Method tidak diizinkan', 405); }
     out(['v' => versi_kode(), 'waktu' => date('c')]);
+}
+
+/* ---------- aset gambar (foto bukti transfer / foto nota / ttd penerima) ----------
+   Setara file statis assets/img — dipakai <img> tanpa sesi. Bila file lokal sudah
+   dipangkas cache, server mengambilnya kembali dari Google Drive dulu. */
+if ($p === 'aset') {
+    if ($method !== 'GET') { fail('Method tidak diizinkan', 405); }
+    $fAset = str_replace('\\', '/', trim((string)($_GET['f'] ?? '')));
+    if (!preg_match('#^assets/img/[A-Za-z0-9._-]+$#', $fAset)) { fail('File tidak diizinkan', 403); }
+    $absAset = __DIR__ . '/' . $fAset;
+    if (!is_file($absAset)) { gd_unduh($fAset, gd_setelan($db)); }
+    if (!is_file($absAset)) { fail('Gambar tidak ditemukan', 404); }
+    $lmAset = gmdate('D, d M Y H:i:s', (int)@filemtime($absAset)) . ' GMT';
+    header('Last-Modified: ' . $lmAset);
+    if (isset($_SERVER['HTTP_IF_MODIFIED_SINCE']) && trim((string)$_SERVER['HTTP_IF_MODIFIED_SINCE']) === $lmAset) {
+        http_response_code(304);
+        exit;
+    }
+    header('Content-Type: ' . (mime_content_type($absAset) ?: 'application/octet-stream'));
+    header('Content-Length: ' . filesize($absAset));
+    header('Cache-Control: private, must-revalidate');
+    readfile($absAset);
+    exit;
 }
 
 if ($p === 'auth') {
@@ -754,6 +781,14 @@ if (!$publik) {
     } elseif ((string)$SESI['peran'] !== 'admin' && $p !== 'wali' && !($p === 'tahun' && $method === 'GET')) {
         fail('Maaf, menu ini hanya untuk admin', 403);
     }
+}
+
+/* Rutin Google Drive (hanya admin, maksimal 1x tiap 60 detik): mengunggah berkas
+   arsip yang belum masuk Drive lalu memangkas file lokal yang sudah lewat masa
+   cache. Kegagalan di sini tidak boleh merusak request yang sedang berjalan.
+   p=gdrive dikecualikan — pengaturannya sendiri sudah menjalankan rutin itu. */
+if ($SESI && (string)($SESI['peran'] ?? '') === 'admin' && $p !== 'gdrive') {
+    try { gd_jalan($db); } catch (\Throwable $eG) { /* abaikan */ }
 }
 
 /* =========================================================
@@ -1283,7 +1318,10 @@ function simpan_gambar(string $dataUri, string $namaFile): string {
 function bukti_simpan(string $dataUri, string $prefix, string $nomor): string {
     if ($dataUri === '') { return ''; }
     $safe = preg_replace('/[^A-Za-z0-9_-]/', '_', $nomor);
-    return simpan_gambar($dataUri, $prefix . '_' . ($safe !== '' ? $safe : 'tanpa-nomor'));
+    $path = simpan_gambar($dataUri, $prefix . '_' . ($safe !== '' ? $safe : 'tanpa-nomor'));
+    global $db;
+    gd_simpan_lokal($path, $db);          // ikut diarsipkan ke Google Drive
+    return $path;
 }
 /** Hapus file bukti jurnal hanya bila tidak lagi dipakai jurnal lain */
 function bukti_hapus(array $db, string $path): void {
@@ -1293,6 +1331,7 @@ function bukti_hapus(array $db, string $path): void {
             if ((string)($x[$f] ?? '') === $path) { return; }
         }
     }
+    gd_hapus_arsip($path, gd_setelan($db));   // hapus juga salinan di Drive
     $f = __DIR__ . '/' . ltrim($path, '/');
     if (is_file($f)) { @unlink($f); }
 }
@@ -1537,6 +1576,60 @@ if ($p === 'pengaturan') {
         }
         db_save($db);
         out(pengaturan_versi($db['pengaturan']));
+    }
+    fail('Method tidak diizinkan', 405);
+}
+
+/* =========================================================
+ * GOOGLE DRIVE (ARSIP GAMBAR KWITANSI & BUKTI JURNAL)
+ * GET    p=gdrive                       status
+ * POST   p=gdrive {act:'simpan', folder, cache_hari, aktif, base?}
+ * POST   p=gdrive {act:'sa', json}       unggah kunci service account (JSON)
+ * POST   p=gdrive {act:'uji'}            tes token + folder
+ * POST   p=gdrive {act:'folder'}         daftar folder di root Drive
+ * POST   p=gdrive {act:'pangkas'}        jalankan unggah + pangkas sekarang
+ * ========================================================= */
+if ($p === 'gdrive') {
+    if ($PERAN !== 'admin') { fail('Hanya admin yang boleh mengatur Google Drive', 403); }
+
+    if ($method === 'GET') { out(gd_status($db)); }
+
+    if ($method === 'POST') {
+        $actGd = (string)($body['act'] ?? '');
+
+        if ($actGd === 'simpan') {
+            $folderBaru = array_key_exists('folder', $body) ? trim((string)$body['folder']) : null;
+            if ($folderBaru !== null) {
+                $folderLama = trim((string)($db['pengaturan']['gdrive_folder'] ?? ''));
+                if ($folderBaru !== $folderLama) {
+                    /* id file di folder lama tak berlaku di folder baru — indeks dibuang
+                       agar unggah ulang ke folder baru & pangkas tidak menghapus lokal
+                       yang salinannya masih menempel di folder lama */
+                    @unlink(GD_DATA . '/gdrive-index.json');
+                }
+                $db['pengaturan']['gdrive_folder'] = $folderBaru;
+            }
+            if (array_key_exists('cache_hari', $body)) { $db['pengaturan']['gdrive_cache_hari'] = max(0, (int)$body['cache_hari']); }
+            if (array_key_exists('aktif', $body))      { $db['pengaturan']['gdrive_aktif'] = ((string)$body['aktif'] === '1' || $body['aktif'] === true) ? '1' : '0'; }
+            if (array_key_exists('base', $body))       { $db['pengaturan']['gdrive_base'] = trim((string)$body['base']); }
+            @unlink(GD_DATA . '/gdrive-token.json');   // setelan berubah → token lama dibuang
+            db_save($db);
+            out(gd_status($db));
+        }
+
+        if ($actGd === 'sa') {
+            $r = gd_simpan_sa((string)($body['json'] ?? ''));
+            if (!$r['ok']) { fail($r['err']); }
+            out(['ok' => true, 'email' => $r['email']] + gd_status($db));
+        }
+
+        if ($actGd === 'uji') { out(gd_uji($db)); }
+
+        if ($actGd === 'folder') { out(gd_daftar_folder($db)); }
+
+        if ($actGd === 'pangkas') { out(gd_jalan($db, true)); }
+
+        fail('Perintah tidak dikenal', 400);
     }
     fail('Method tidak diizinkan', 405);
 }
@@ -4293,6 +4386,7 @@ if ($p === 'gaji') {
             if ($binW === false || strlen($binW) < 100) { fail('Gambar slip gaji tidak valid'); }
             $fW = gaji_file($bId . '#' . $gId);
             if (@file_put_contents($fW, $binW) === false) { fail('Folder data/gaji tidak bisa ditulis (permission 755/775)'); }
+            gd_simpan_lokal('data/gaji/' . basename($fW), $db);
             $file = basename($fW);
         }
 
@@ -4349,6 +4443,7 @@ if ($p === 'gaji') {
                 }
             }
             $fD = gaji_file($refD);
+            gd_hapus_arsip('data/gaji/' . basename($fD), gd_setelan($db));   // hapus juga salinan di Drive
             if (is_file($fD)) { @unlink($fD); }
         }
         if (isset($db['antre_wa'])) { $db['antre_wa'] = array_values($db['antre_wa']); }
@@ -5390,6 +5485,7 @@ if ($p === 'surat-tagihan') {
             if ($bin === false || strlen($bin) < 100) { fail('Gambar surat tidak valid'); }
             $f = surat_file($no);
             if (@file_put_contents($f, $bin) === false) { fail('Folder data/surat tidak bisa ditulis (permission 755/775)'); }
+            gd_simpan_lokal('data/surat/' . basename($f), $db);
             $file = basename($f);
         }
 
@@ -5430,6 +5526,9 @@ if ($p === 'kwitansi') {
         foreach ($db['santri'] as $s) { $santriByNama[strtolower(trim((string)$s['nama']))] = $s; }
 
         $groups = [];
+        /* indeks arsip Drive dibaca sekali — PNG kwitansi boleh sudah dipangkas lokal
+           tapi masih ada di Drive (ada_gambar ikut memakai indeks, bukan file_exists saja) */
+        $idxKw = gd_index_baca();
         foreach ($db['jurnal'] as $x) {
             if (($x['arah'] ?? 'masuk') !== 'masuk') { continue; }
             $noBkm = (string)($x['no_bkm'] ?? '');
@@ -5451,6 +5550,8 @@ if ($p === 'kwitansi') {
                     $waRaw = trim((string)($s['no_wa'] ?? ''));
                     if ($waRaw === '') { $waRaw = trim((string)($s['telepon'] ?? '')); }   // no WA wali — fallback kolom telepon
                 }
+                $fKw = kwitansi_file($noBkm);
+                $relKw = 'data/kwitansi/' . basename($fKw);
                 $groups[$noBkm] = [
                     'no_bkm'         => $noBkm,
                     'tanggal'        => $tg,
@@ -5465,7 +5566,7 @@ if ($p === 'kwitansi') {
                     'jumlah_item'    => 0,
                     'no_wa'          => wa_format_hp($waRaw),
                     'no_wa_santri'   => $waRaw,
-                    'ada_gambar'     => file_exists(kwitansi_file($noBkm)),
+                    'ada_gambar'     => is_file($fKw) || !empty($idxKw[$relKw]['ok']),
                     'bukti_transfer' => '',
                     'kekurangan'     => [],
                     'kekurangan_total' => 0.0,
@@ -5607,9 +5708,10 @@ if ($p === 'kwitansi') {
         $tipe = (string)($_GET['tipe'] ?? 'kwitansi');
         $ref  = (string)($_GET['ref'] ?? '');
         if ($ref === '') { $ref = (string)($_GET['no_bkm'] ?? ''); }   // kompatibel URL lama
-        if ($tipe === 'surat') { $f = surat_file($ref); }
-        elseif ($tipe === 'gaji') { $f = gaji_file($ref); }
-        else { $f = kwitansi_file($ref); }
+        if ($tipe === 'surat') { $f = surat_file($ref);  $relG = 'data/surat/' . basename($f); }
+        elseif ($tipe === 'gaji') { $f = gaji_file($ref); $relG = 'data/gaji/' . basename($f); }
+        else { $f = kwitansi_file($ref);                  $relG = 'data/kwitansi/' . basename($f); }
+        if (!is_file($f)) { gd_unduh($relG, gd_setelan($db)); }   // file lokal sudah dipangkas → ambil dari Drive
         if (!is_file($f)) { fail('Gambar ' . ($tipe === 'kwitansi' ? 'kwitansi' : $tipe) . ' tidak ditemukan', 404); }
         header('Content-Type: ' . (substr($f, -4) === '.jpg' ? 'image/jpeg' : 'image/png'));
         header('Content-Length: ' . filesize($f));
@@ -5687,6 +5789,7 @@ if ($p === 'kwitansi') {
             if ($bin === false || strlen($bin) < 100) { fail('Gambar kwitansi tidak valid'); }
             $f = kwitansi_file($noBkm);
             if (@file_put_contents($f, $bin) === false) { fail('Folder data/kwitansi tidak bisa ditulis (permission 755/775)'); }
+            gd_simpan_lokal('data/kwitansi/' . basename($f), $db);
             $file = basename($f);
         }
 

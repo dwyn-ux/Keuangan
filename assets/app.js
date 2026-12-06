@@ -1100,6 +1100,14 @@ function jurnalTagihanSelect(s, pilihKey) {
    BUKTI JURNAL — foto transfer (kas masuk), foto nota &
    tanda tangan penerima via canvas (kas keluar)
    ========================================================= */
+/** URL foto bukti. Selalu lewat api.php?p=aset supaya bila file lokal sudah
+    dipangkas cache (arsip Google Drive), server mengambilnya kembali dari Drive.
+    Data URL (foto yang baru dipilih) dan URL luar dilewat apa adanya. */
+function urlAset(p) {
+  if (!p || typeof p !== 'string') return p || '';
+  if (/^(data:|blob:|https?:)/i.test(p)) return p;
+  return 'api.php?p=aset&f=' + encodeURIComponent(p.replace(/^\/+/, ''));
+}
 function buktiReset() {
   JB64   = { transfer: '', nota: '', ttd: '' };
   JHAPUS = { transfer: false, nota: false, ttd: false };
@@ -1107,7 +1115,7 @@ function buktiReset() {
 function buktiPreview(prevId, delId, src) {
   const p = $('#' + prevId), d = $('#' + delId);
   if (!p) return;
-  if (src) { p.src = src; p.hidden = false; p.title = 'Klik untuk memperbesar'; }
+  if (src) { p.src = urlAset(src); p.hidden = false; p.title = 'Klik untuk memperbesar'; }
   else { p.removeAttribute('src'); p.hidden = true; p.title = ''; }
   if (d) d.hidden = !src;
 }
@@ -9134,7 +9142,7 @@ function kwReceiptHTML(x, set) {
   const [namaAtas, namaBawah] = namaSplit(set.nama_pesantren);
   const ket = x.keterangan || '';                // dari keterangan entry — kosong bila tidak diisi
   const via = x.jenis_transaksi || 'Cas';
-  const foto = x.bukti_transfer || '';
+  const foto = urlAset(x.bukti_transfer || '');
   const isi = (t) => `<span class="lw"><span class="t">${esc(t || '')}</span><i class="ld"></i></span>`;
   const rowRinci = (lbl, n) => `<tr><td class="k">${isi(lbl)}</td><td class="c">:</td><td class="c rp">Rp</td><td class="n">${angkaKw(n)}</td></tr>`;
   const totalKek = Number(x.kekurangan_total) || kek.reduce((a, b) => a + (Number(b.nominal) || 0), 0);
@@ -9234,7 +9242,7 @@ async function kwitansiCanvas(x, set, _W, _imgs, _k) {
   const ORN_SVG = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'><g fill='none' stroke='%23111' stroke-linecap='square'><path d='M6 62V24C6 14 14 6 24 6h34' stroke-width='2.6'/><path d='M14 62V28c0-7.7 6.3-14 14-14h32' stroke-width='1.2'/><path d='M6 44l12-12M6 55l23-23M29 6l12 12' stroke-width='1'/><path d='M24 24c6.6 0 12 5.4 12 12' stroke-width='1.1'/><path d='M40 6v10M6 40h10' stroke-width='1'/></g><path d='M24 15.5l4.5 4.5L24 24.5 19.5 20z' fill='%23111'/><path d='M15.5 24l4.5 4.5L15.5 33 11 28.5z' fill='%23111'/><circle cx='36' cy='36' r='3.2' fill='none' stroke='%23111' stroke-width='1.3'/></svg>";
   const WM_SVG = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'><g fill='none' stroke='%23000' stroke-width='2.4'><path d='M60 5 L79 24 L98 43 L117 60 L98 77 L79 96 L60 115 L41 96 L22 77 L3 60 L22 43 L41 24 Z'/><path d='M60 24 L77 41 L94 60 L77 79 L60 96 L43 79 L26 60 L43 41 Z'/><rect x='34' y='34' width='52' height='52' transform='rotate(45 60 60)'/><circle cx='60' cy='60' r='16'/></g></svg>";
   const [imLogo, imTtd, imCap, imBukti, imOrn, imWm] = _imgs || await Promise.all([
-    muatImg(set.logo), muatImg(set.ttd_bendahara), muatImg(set.cap), muatImg(x.bukti_transfer),
+    muatImg(set.logo), muatImg(set.ttd_bendahara), muatImg(set.cap), muatImg(urlAset(x.bukti_transfer)),
     muatImg(ORN_SVG), muatImg(WM_SVG)]);
 
   /* ---------- geometri (gaya klasik monokrom — sama dengan pratinjau HTML) ---------- */
@@ -9840,8 +9848,8 @@ async function cetakSuratTagihan() {
    ========================================================= */
 function kwBkkHTML(j, set) {
   if (!j) return '';
-  const foto = j.bukti_nota || '';
-  const ttdP = j.ttd_penerima || '';
+  const foto = urlAset(j.bukti_nota || '');
+  const ttdP = urlAset(j.ttd_penerima || '');
   const sisi = foto;                                // kolom kanan: hanya foto nota
   const judulSisi = 'BUKTI TRANSFER / NOTA';
   const penerima = j.dibayarkan || j.nama || '';   // "Dibayarkan kepada" — input manual di Jurnal Kas
@@ -9911,8 +9919,8 @@ function kwBkkHTML(j, set) {
 
 /* Gambar PNG kwitansi BKK — identik dengan pratinjau HTML kwBkkHTML */
 async function kwitansiBkkCanvas(j, set) {
-  const foto = j.bukti_nota || '';
-  const ttdP = j.ttd_penerima || '';
+  const foto = urlAset(j.bukti_nota || '');
+  const ttdP = urlAset(j.ttd_penerima || '');
   const sisi = foto;                                // kolom kanan: hanya foto nota
   const judulSisi = 'BUKTI TRANSFER / NOTA';
   const penerima = j.dibayarkan || j.nama || '';
@@ -10539,6 +10547,42 @@ async function pagePengaturan() {
       </div>
     </div>
 
+    <div class="card mt">
+      <div class="card-head"><h3>☁️ Arsip Google Drive</h3><span class="badge belum" id="gd-badge">…</span></div>
+      <div class="card-pad">
+        <p class="hint" style="margin-top:0">Foto bukti transfer, foto nota, tanda tangan penerima &amp; PNG kwitansi disalin ke <strong>folder Google Drive</strong> milik pesantren; file di hosting dipangkas otomatis setelah N hari sehingga hosting tidak membengkak. Cetak, pratinjau &amp; kirim WhatsApp tetap memakai gambar resolusi penuh — bila file lokal sudah dipangkas, server mengambilnya kembali dari Drive. Arsip Drive tidak ikut terhapus saat foto dihapus dari jurnal.</p>
+        <div class="form-grid">
+          <div class="field full"><label>ID Folder Tujuan</label>
+            <input id="gd-folder" placeholder="1AbCdEfGhIjKlMnOpQrStUvWxYz" value="${esc(p.gdrive_folder || '')}" autocomplete="off">
+            <span class="hint">Buka folder di Drive, lalu salin ID dari URL: <code>drive.google.com/drive/folders/<strong>IDI_NI</strong></code> — atau tekan <em>Daftar Folder</em> untuk memilih.</span></div>
+          <div class="field"><label>Pangkas file lokal setelah (hari)</label>
+            <input type="number" id="gd-cache" min="0" max="3650" step="1" value="${Number(p.gdrive_cache_hari ?? 90)}">
+            <span class="hint">0 = file lokal tidak pernah dipangkas (Drive tetap jadi salinan cadangan).</span></div>
+          <div class="field"><label>Ringkasan</label>
+            <div class="hint" id="gd-info" style="padding-top:6px">memuat…</div></div>
+        </div>
+        <div class="wb-baris">
+          <span class="wb-switch" id="gd-switch"></span>
+          <span id="gd-aktif-label">Arsip Drive: <strong>—</strong></span>
+        </div>
+        <div class="flex" style="gap:8px;flex-wrap:wrap">
+          <button class="btn btn-primary" id="gd-simpan">💾 Simpan Pengaturan</button>
+          <button class="btn" id="gd-uji">🔍 Tes Koneksi</button>
+          <button class="btn" id="gd-folder-list">📁 Daftar Folder</button>
+          <button class="btn" id="gd-pangkas">🧹 Unggah &amp; Pangkas Sekarang</button>
+        </div>
+        <div class="field mt"><label>Kunci Service Account (file JSON)</label>
+          <input type="file" id="gd-sa-file" accept=".json,application/json" hidden>
+          <div class="flex" style="gap:8px;flex-wrap:wrap">
+            <button class="btn" id="gd-sa-pick">🔑 Pilih file JSON</button>
+            <span class="hint" id="gd-sa-info" style="align-self:center">belum ada kunci</span>
+          </div>
+          <span class="hint">Ambil dari Google Cloud Console → <em>APIs &amp; Services → Credentials → Service account → Keys → Create new key (JSON)</em>. File disimpan di <code>data/gdrive-sa.json</code> dan tidak ikut terbaca publik. Jangan lupa aktifkan <strong>Google Drive API</strong> dan share folder tujuan ke <em>email service account</em> sebagai <strong>Editor</strong>.</span>
+        </div>
+        <p class="hint muted" id="gd-pesan" style="margin-bottom:0"></p>
+      </div>
+    </div>
+
     <div class="card card-pad mt" style="border-color:#fecaca">
       <strong style="color:var(--red)">⚠️ Zona Berbahaya</strong>
       <p class="muted" style="margin:8px 0 12px;font-size:12.5px">Kosongkan <em>seluruh</em> data aplikasi (santri, kas, iuran, kategori). Tindakan ini tidak bisa dibatalkan.</p>
@@ -10823,6 +10867,114 @@ async function pagePengaturan() {
 
   wbAntrian();
   if (p.wa_bridge_url) { wbCek(true).catch(() => {}); }
+
+  /* --- Arsip Google Drive (folder tujuan + kunci service account + pangkas cache) --- */
+  let gdAktif = (p.gdrive_aktif === '1');
+  const gdRender = (s) => {
+    if (!s || s.error) return;
+    gdAktif = !!s.aktif;
+    const sw = $('#gd-switch'); if (sw) sw.classList.toggle('on', gdAktif);
+    const lb = $('#gd-aktif-label');
+    if (lb) lb.innerHTML = 'Arsip Drive: <strong>' + (gdAktif ? 'Aktif' : 'Tidak Aktif') + '</strong>';
+    const badge = $('#gd-badge');
+    if (badge) {
+      badge.className = 'badge ' + (s.siap ? (s.aktif ? 'aktif' : 'sebagian') : 'belum');
+      badge.textContent = s.siap ? (s.aktif ? 'Aktif' : 'Siap · nonaktif') : 'Belum diatur';
+    }
+    const info = $('#gd-info');
+    if (info) info.innerHTML =
+      (s.sa ? '✅ kunci terpasang' : '⚠️ kunci belum diunggah') + ' · ' +
+      (s.folder ? '✅ folder terisi' : '⚠️ folder belum diisi') + '<br>' +
+      'terarsip: <strong>' + (s.terarsip || 0) + '</strong> · ' +
+      'antre unggah: <strong>' + (s.antre || 0) + '</strong> · ' +
+      'file lokal: <strong>' + (s.lokal || 0) + '</strong>';
+    const sa = $('#gd-sa-info'); if (sa) sa.textContent = s.sa ? 'kunci terpasang' : 'belum ada kunci';
+    const f = $('#gd-folder'); if (f && document.activeElement !== f) f.value = s.folder || '';
+    const c = $('#gd-cache'); if (c && document.activeElement !== c) c.value = String(s.cache_hari ?? 90);
+    p.gdrive_aktif = s.aktif ? '1' : '0';
+    p.gdrive_folder = s.folder || '';
+    p.gdrive_cache_hari = s.cache_hari;
+  };
+  const gdMuat = async () => {
+    try { gdRender(await API.get('/api/gdrive')); }
+    catch (e) { const i = $('#gd-info'); if (i) i.textContent = 'Gagal memuat: ' + e.message; }
+  };
+  gdMuat();
+  const gdSetLabel = () => {
+    const sw = $('#gd-switch'); if (sw) sw.classList.toggle('on', gdAktif);
+    const lb = $('#gd-aktif-label');
+    if (lb) lb.innerHTML = 'Arsip Drive: <strong>' + (gdAktif ? 'Aktif' : 'Tidak Aktif') + '</strong>';
+  };
+  $('#gd-switch').onclick = () => { gdAktif = !gdAktif; gdSetLabel(); };
+  const gdSimpan = async () => {
+    const folder = ($('#gd-folder').value || '').trim();
+    const cache = Math.max(0, parseInt($('#gd-cache').value, 10) || 0);
+    const r = await API.post('/api/gdrive', { act: 'simpan', folder, cache_hari: cache, aktif: gdAktif ? '1' : '0' });
+    gdRender(r);
+    return r;
+  };
+  $('#gd-simpan').onclick = async () => {
+    const b = $('#gd-simpan'); b.disabled = true;
+    try { await gdSimpan(); toast('Pengaturan Google Drive tersimpan'); }
+    catch (e) { toast(e.message, 'error'); }
+    finally { b.disabled = false; }
+  };
+  $('#gd-uji').onclick = async () => {
+    const b = $('#gd-uji'); b.disabled = true;
+    const pesan = $('#gd-pesan'); if (pesan) pesan.textContent = 'Menguji koneksi ke Google Drive…';
+    try {
+      await gdSimpan();
+      const r = await API.post('/api/gdrive', { act: 'uji' });
+      if (r.ok) {
+        if (pesan) pesan.textContent = '✅ Terhubung — folder "' + (r.nama || '?') + '" terbaca.';
+        toast('Koneksi Google Drive berhasil');
+      } else {
+        if (pesan) pesan.textContent = '❌ ' + (r.err || 'gagal');
+        toast(r.err || 'Gagal menguji koneksi', 'error');
+      }
+    } catch (e) { if (pesan) pesan.textContent = '❌ ' + e.message; toast(e.message, 'error'); }
+    finally { b.disabled = false; }
+  };
+  $('#gd-folder-list').onclick = async () => {
+    const b = $('#gd-folder-list'); b.disabled = true;
+    try {
+      const r = await API.post('/api/gdrive', { act: 'folder' });
+      if (!r.ok) return toast(r.err || 'Gagal memuat daftar folder', 'error');
+      const list = r.list || [];
+      if (!list.length) return toast('Belum ada folder di root Drive — buat dulu di drive.google.com', 'error');
+      const kini = ($('#gd-folder').value || '').trim();
+      openModal('📁 Folder di Google Drive', `
+        <div class="field full"><label>Pilih folder tujuan</label>
+          <select id="gd-pilih">${list.map(f => `<option value="${esc(f.id)}"${f.id === kini ? ' selected' : ''}>${esc(f.nama)}</option>`).join('')}</select></div>
+        <p class="hint">Folder baru bisa dibuat di drive.google.com lalu tekan tombol ini lagi. Setelah memilih, tekan <strong>Simpan Pengaturan</strong>.</p>`,
+        `<button class="btn" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="gd-pakai">Pakai Folder Ini</button>`);
+      $('#gd-pakai').onclick = () => { $('#gd-folder').value = $('#gd-pilih').value; closeModal(); toast('Folder dipilih — jangan lupa Simpan Pengaturan'); };
+    } catch (e) { toast(e.message, 'error'); }
+    finally { b.disabled = false; }
+  };
+  $('#gd-pangkas').onclick = async () => {
+    const b = $('#gd-pangkas'); b.disabled = true;
+    try {
+      await gdSimpan();
+      const r = await API.post('/api/gdrive', { act: 'pangkas' });
+      if (r.ok === false) return toast(r.err || 'Google Drive belum siap', 'error');
+      toast('Selesai — ' + (r.unggah || 0) + ' diunggah, ' + (r.pangkas || 0) + ' file lokal dipangkas'
+        + (r.gagal ? ', ' + r.gagal + ' gagal' : ''));
+      gdMuat();
+    } catch (e) { toast(e.message, 'error'); }
+    finally { b.disabled = false; }
+  };
+  $('#gd-sa-pick').onclick = () => $('#gd-sa-file').click();
+  $('#gd-sa-file').onchange = async () => {
+    const f = $('#gd-sa-file').files[0];
+    $('#gd-sa-file').value = '';
+    if (!f) return;
+    try {
+      const r = await API.post('/api/gdrive', { act: 'sa', json: await f.text() });
+      toast('Kunci service account tersimpan' + (r.email ? ' (' + r.email + ')' : ''));
+      gdRender(r);
+    } catch (e) { toast(e.message, 'error'); }
+  };
 
   const loadKat = async () => {
     const kat = await API.get('/api/kategori');
