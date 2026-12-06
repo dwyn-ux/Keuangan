@@ -1067,7 +1067,7 @@ async function kirimInfoWaWali(noBkm, namaFallback) {
     const hp = String(it.no_wa || '').trim();
     if (!hp) return toast('Info WA wali dilewati — belum ada No WA untuk santri ini (isi di Data Santri)');
     const set = await API.get('/api/pengaturan');
-    const gambar = (await kwitansiCanvas(it, set)).toDataURL('image/png');
+    const gambar = cvKompres(await kwitansiCanvas(it, set));
     const rincian = (it.items || []).map(i => '• ' + (i.label_tagihan || i.akun || 'Pembayaran') + ' — ' + fmt(i.nominal)).join('\n');
     const pesan = [
       'Assalamualaikum Wr. Wb.' + (it.nama ? ' ' + it.nama : ''),
@@ -9215,7 +9215,7 @@ function kwReceiptHTML(x, set) {
 }
 
 /* Gambar PNG kwitansi BKM — format baru: kop hijau, rincian, kekurangan, footer */
-async function kwitansiCanvas(x, set, _W, _imgs) {
+async function kwitansiCanvas(x, set, _W, _imgs, _k) {
   const items = Array.isArray(x.items) && x.items.length ? x.items
     : [{ label_tagihan: x.label_tagihan || x.keterangan || x.akun || 'Pembayaran iuran', nominal: x.nominal }];
   const kek = Array.isArray(x.kekurangan) ? x.kekurangan : [];
@@ -9240,13 +9240,15 @@ async function kwitansiCanvas(x, set, _W, _imgs) {
   /* ---------- geometri (gaya klasik monokrom — sama dengan pratinjau HTML) ---------- */
   const INK = '#111', INK2 = '#333', PAPER = '#ffffff';
   const S = 2;
-  /* Lebar gambar dihitung dari tinggi supaya rasio tinggi/lebar persis sama dengan
-     slot kwitansi di Cetak Laporan (F4 3-up: 205,1 × 106,4 mm = 0,519). Tinggi isi
-     nyaris konstan begitu lebar ≥1100 px (teks hanya makin renggang), jadi satu
-     langkah koreksi dari lebar percobaan 1100 sudah konvergen — kanvas jadi
-     lebar-pendek sehingga cetak A4 muat lebar penuh tanpa tinggi meluber. */
-  const RASIO_KW = 106.4 / 205.1;
-  const W = _W || 1100;
+  /* Lebar kanvas diturunkan dari ukuran font cetak: badan teks 13,5 px harus tercetak
+     10 pt pada lebar isi A4 186 mm (margin @page 12 mm) → 13,5 × 186 / (10 × 0,352778)
+     ≈ 712 px. Karena tinggi isi ikut membesar saat kanvas sempit, tinggi cetak dijaga
+     ≤ 273 mm (tinggi isi A4) — kalau meluber, lebar dinaikkan sehingga font menyusut
+     sedikit di bawah 10 pt (tak pernah sebaliknya). */
+  const MM_PT = 0.352778, LEBAR_CETAK = 186, TINGGI_CETAK = 273;
+  const FON_BADAN = 13.5, PT_CETAK = 10;
+  const W = _W !== undefined ? _W
+    : Math.round(FON_BADAN * LEBAR_CETAK / (PT_CETAK * MM_PT));
   const PAD = 10, INL = 52;                     // tepi isi & jarak kiri (ruang ornamen)
   const SIDEW = imBukti ? 210 : 0;              // lebar kolom foto bukti transfer
   const cx0 = PAD, cx1 = W - PAD;
@@ -9257,8 +9259,9 @@ async function kwitansiCanvas(x, set, _W, _imgs) {
   const ORN = 40, ORN_IN = 12;
   const FOOTBAR_H = 38;
   /* Tinggi kanvas sementara — harus selalu ≥ Htot, kalau tidak strip footer di
-     bawah ikut terpotong saat gambar temp dipindah ke kanvas akhir. */
-  const HMAX = Math.round(W * 1.8);
+     bawah ikut terpotong saat gambar temp dipindah ke kanvas akhir. Cadangan 48 px
+     per baris menutup kasus daftar rincian panjang pada lebar awal yang sempit. */
+  const HMAX = Math.round(W * 1.8) + 48 * (items.length + kek.length) + 120;
   const [nAtas, nBawah] = namaSplit(set.nama_pesantren);
   const ARABIC = "'Scheherazade New', 'Traditional Arabic', 'Arabic Typesetting', serif";
 
@@ -9396,18 +9399,17 @@ async function kwitansiCanvas(x, set, _W, _imgs) {
       txt(lbl, lx, base, { bold: true, size: 13.5, color: INK });
       txt(':', colonX, base, { size: 13.5, color: INK });
       const o = { size: 13.5, color: INK };
-      const s = potong(val, Math.max(20, vW - 24), o);
-      txt(s, vx, base, o);
-      setFont(o);
-      const sx = vx + g.measureText(s).width + 7, ex = vx + vW - 14;
-      if (ex > sx + 16) garis(sx, base + 4, ex, base + 4, 1, INK);
+      txt(potong(val, Math.max(20, vW - 24), o), vx, base, o);
     };
     const b1 = infoTop + 5 + 12.5, b2 = b1 + rowH;
     const v2W = R - 14 - c2v;
     infoRow('Nama', x.nama || '-', c1k, c1c, c1v, v1W, b1);
     infoRow('Kelas', x.kelas || '-', c2k, c2c, c2v, v2W, b1);
+    /* garis pengisi tak lagi menyamping nilai — turun jadi pemisah baris melintang */
+    garis(L, b1 + 9, R, b1 + 9, 1, INK);
     infoRow('Ket', ketStr, c1k, c1c, c1v, v1W, b2);
     infoRow('Via', via, c2k, c2c, c2v, v2W, b2);
+    garis(L, b2 + 9, R, b2 + 9, 1, INK);
     y = infoTop + infoH;
   }
 
@@ -9419,15 +9421,19 @@ async function kwitansiCanvas(x, set, _W, _imgs) {
     const o = { size: 13.5, bold: !!bold, color: INK };
     const s = potong(lbl, Math.max(40, cC - 6 - L - 14), o);
     txt(s, L, base, o);
-    setFont(o);
-    const sx = L + g.measureText(s).width + 8, ex = cC - 5;
-    if (ex > sx + 24) garisTitik(sx, base + 4, ex, 2);
     txt(':', colonX, base, o);
     txt('Rp', cRp - 4, base, { ...o, align: 'right' });
     txt(angkaKw(n), cN - 4, base, { ...o, align: 'right' });
   };
+  /* titik-titik penghubung tak lagi menyamping label — turun jadi garis pemisah
+     melintang di bawah tiap baris */
+  const barisRinci = (lbl, n) => {
+    rowRinci(lbl, n, y + 13, false);
+    garisTitik(L, y + rowH - 4, R, 2);
+    y += rowH;
+  };
   y += 12;
-  items.forEach(i => { rowRinci(i.label_tagihan || i.akun || 'Transaksi', i.nominal, y + 13, false); y += rowH; });
+  items.forEach(i => barisRinci(i.label_tagihan || i.akun || 'Transaksi', i.nominal));
 
   const jmlH = 38;
   kotakGaris(L, y, R - L, jmlH);
@@ -9457,7 +9463,7 @@ async function kwitansiCanvas(x, set, _W, _imgs) {
     g.strokeRect(cx0 + 0.75, y + 0.75, mainR - cx0 - 1.5, 26 - 1.5);
     txt('Keterangan dan Rincian', (cx0 + mainR) / 2, y + 17, { bold: true, size: 12.5, align: 'center', color: INK });
     y += 27;
-    kek.forEach(k => { rowRinci(k.nama, k.nominal, y + 13, false); y += rowH; });
+    kek.forEach(k => barisRinci(k.nama, k.nominal));
     kotakGaris(L, y, R - L, jmlH);
     const b = y + 23;
     txt('Total Kekurangan Biaya Pendidikan', L + 7, b, { bold: true, size: 13.5, color: INK });
@@ -9485,7 +9491,18 @@ async function kwitansiCanvas(x, set, _W, _imgs) {
     g.drawImage(imTtd, ttdC - tw2 / 2, lineY2 - 4 - th2, tw2, th2);
   }
   const nameBase = lineY2 + 24;
-  txt(set.nama_bendahara || set.nama_pesantren, ttdC, nameBase, { bold: true, size: 13.5, align: 'center', color: INK });
+  /* nama tanda tangan dibungkus ke kolom tanda tangan — pada kanvas sempit nama
+     pesantren yang panjang meleset menabrak ornamen sudut kanan bawah bila dipaksa
+     satu baris */
+  const namaTtd = set.nama_bendahara || set.nama_pesantren || '';
+  const oNama = { bold: true, size: 13.5, align: 'center', color: INK };
+  let namaBaris = bungkus(namaTtd, signW, oNama);
+  if (namaBaris.length === 1) {
+    setFont(oNama);
+    if (g.measureText(namaBaris[0]).width > signW) namaBaris = [potong(namaBaris[0], signW, oNama)];
+  }
+  namaBaris.forEach((ln, i) => txt(ln, ttdC, nameBase + i * 17, oNama));
+  const nameAkhir = nameBase + (namaBaris.length - 1) * 17;
   /* cap ditumpuk di atas tanda tangan, digeser sedikit ke kiri */
   if (imCap) {
     const cw = 126, ch = Math.min(126, cw * imCap.height / imCap.width);
@@ -9515,8 +9532,10 @@ async function kwitansiCanvas(x, set, _W, _imgs) {
   barisTr.forEach((ln, i) => txt(ln, L, qy + 12 + i * 19, { size: 12.5, color: INK2 }));
   qy += 12 + barisTr.length * 19 + 4;
 
-  const footH = Math.max(qy - footTop, nameBase + 4 - footTop);
-  y = footTop + footH + 46;                 // padding-bottom: ruang ornamen sudut bawah
+  const footH = Math.max(qy - footTop, nameAkhir + 4 - footTop);
+  /* padding-bottom ruang ornamen sudut bawah — dipangkas dari 46 ke 16 supaya
+     tinggi cetak menyusut tanpa menyentuh ukuran font */
+  y = footTop + footH + 16;
   const Hrec = y + PAD;
 
   /* ---------- kolom bukti transfer (kanan) ---------- */
@@ -9578,14 +9597,52 @@ async function kwitansiCanvas(x, set, _W, _imgs) {
     og.restore();
   }
   og.drawImage(cv, 0, 0, W * S, Htot * S, 0, 0, W, Htot);
-  /* satu langkah koreksi: kalau rasio meleset dari RASIO_KW, gambar ulang dengan
-     lebar baru (tinggi sudah stabil sehingga langkah kedua pasti konvergen) */
-  if (!_W) {
-    const Wbaru = Math.round(Htot / RASIO_KW);
-    if (Math.abs(Wbaru - W) > 8) {
-      return kwitansiCanvas(x, set, Math.max(1000, Math.min(2600, Wbaru)),
-        [imLogo, imTtd, imCap, imBukti, imOrn, imWm]);
+  /* jaga tinggi cetak muat satu halaman A4 (273 mm). Kalau meluber, gambar ulang
+     dengan lebar lebih besar sehingga font menyusut sedikit di bawah 10 pt —
+     maksimal 3 langkah supaya tak berputar. Lebar yang dipaksa lewat _W (uji)
+     tidak dikoreksi. */
+  if ((_W === undefined || _k > 0) && (_k || 0) < 3) {
+    const tinggiCetak = Htot / W * LEBAR_CETAK;
+    if (tinggiCetak > TINGGI_CETAK) {
+      const Wbaru = Math.max(W + 8, Math.ceil(Htot * LEBAR_CETAK / TINGGI_CETAK));
+      if (Wbaru <= 2600) {
+        return kwitansiCanvas(x, set, Wbaru,
+          [imLogo, imTtd, imCap, imBukti, imOrn, imWm], (_k || 0) + 1);
+      }
     }
+  }
+  return out;
+}
+
+/* Kompres salinan kwitansi yang DIKIRIM WhatsApp dan DISIMPAN server (data/kwitansi)
+   agar berkas di hosting tak membengkak — target ≤ maksKb (default 100 KB).
+   Cetak, Simpan PNG dan pratinjau tetap memakai kanvas penuh; hanya salinan ini
+   yang disusutkan. Ukuran PNG hampir sebanding luas piksel, jadi skala awal
+   dihitung dari akar rasio byte lalu diperiksa ulang — biasanya cukup 1-2 encode.
+   PNG dipilih atas JPEG: pada kwitansi (garis titik-titik rapat) PNG tanpa
+   artefak kira-kira seukuran JPEG q0.82, sedangkan JPEG meninggalkan bayangan
+   di sekitar teks yang justru terlihat saat dicetak. */
+function cvKompres(cv, maksKb = 100) {
+  const byteLen = (u) => Math.round((u.length - u.indexOf(',') - 1) * 3 / 4);
+  const maks = maksKb * 1024;
+  const ukur = (c) => { const u = c.toDataURL('image/png'); return { u, n: byteLen(u) }; };
+  let c = cv;
+  let { u: out, n } = ukur(c);
+  if (n <= maks) return out;
+  const susut = (src, f) => {
+    const t = document.createElement('canvas');
+    t.width = Math.max(320, Math.round(src.width * f));
+    t.height = Math.max(200, Math.round(src.height * f));
+    const g = t.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, t.width, t.height);
+    g.drawImage(src, 0, 0, t.width, t.height);
+    return t;
+  };
+  c = susut(c, Math.min(0.9, Math.sqrt(maks / n) * 0.92));
+  ({ u: out, n } = ukur(c));
+  for (let i = 0; i < 8 && n > maks; i++) {
+    c = susut(c, 0.85);
+    ({ u: out, n } = ukur(c));
   }
   return out;
 }
@@ -10333,7 +10390,7 @@ async function pageKwitansi() {
     btnWa.disabled = true;
     try {
       const pesan = `Assalamualaikum.${it.nama ? ' ' + it.nama : ''}\nTerlampir kwitansi penerimaan No. ${it.no_bkm} sebesar ${fmt(it.nominal)}${it.label_tagihan ? ' untuk ' + it.label_tagihan : ''}.\n- ${set.nama_pesantren}`;
-      const gambar = (await kwitansiCanvas(it, set)).toDataURL('image/png');
+      const gambar = cvKompres(await kwitansiCanvas(it, set));
       await API.post('/api/kwitansi', {
         act: 'kirim-wa', no_bkm: it.no_bkm,
         nama: it.nama || '', no_hp: hp,

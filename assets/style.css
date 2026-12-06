@@ -708,10 +708,14 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
    halaman jadi bisa bergeser horizontal pada jendela sempit (zoom 1). */
 .kw-grid > * { min-width: 0; }
 /* Pratinjau BKM/BKK = gambar kanvas (sama persis dengan Cetak / Simpan PNG / WA).
-   Lebar dikunci 205mm = slot cetak laporan (F4 3-up, lihat KW3_LAYOUT) supaya yang
-   dilihat di layar seukuran yang tercetak; tinggi ikut rasio gambar (0,519). */
-.kw-prev { width: 205mm; max-width: 100%; margin: 0 auto; }
-.kw-prev img { display: block; width: 100%; height: auto; }
+   Kanvas kini potret (±1,24) sehingga dikunci oleh TINGGI viewport agar tak
+   meluber ke bawah; lebar mengikuti rasio gambar dan tetap dibatasi 100% kolom. */
+.kw-prev { max-width: 100%; margin: 0 auto; }
+.kw-prev img {
+  display: block; width: auto; height: auto;
+  max-width: 100%; max-height: calc(var(--vh, 100vh) - 300px);
+  margin: 0 auto;
+}
 .kw-list { max-height: 560px; overflow: auto; }
 .kw-row { cursor: pointer; }
 .kw-row.on, .kw-row.on:hover { background: var(--green-50); }
@@ -1446,11 +1450,10 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
     text-align: center;
   }
   /* Kwitansi dicetak LEBAR PENUH (100% area cetak A4 = 186 mm); tingginya ikut
-     rasio gambar. Kanvas kini digambar lebar-pendek dengan rasio 0,519 persis
-     seperti slot kwitansi di Cetak Laporan (205,1 × 106,4 mm), sehingga tinggi
-     cetak ≈ 96 mm (±35% halaman) — dulu rasio hampir persegi membuat lebar penuh
-     jadi 189 mm atau 69% tinggi halaman. max-width menjaga rasio tetap utuh bila
-     kertas lebih sempit dari lebar hasil hitungan. */
+     rasio gambar. Kanvas BKM digambar pada lebar 712 px supaya badan teks 13,5 px
+     tercetak 10 pt; tinggi dijaga ≤ 273 mm (tinggi isi A4) oleh koreksi di
+     kwitansiCanvas, sehingga hasilnya selalu muat satu halaman. max-width menjaga
+     rasio tetap utuh bila kertas lebih sempit dari lebar hasil hitungan. */
   body.print-kwitansi-img #kw-print-img img {
     display: block; width: 100%; height: auto;
     max-width: 100%; margin: 0 auto;
