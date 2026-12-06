@@ -30,16 +30,16 @@
   --vh: 100vh;
 }
 
-/* Tampilan layar di-zoom 67% (cetak tetap 100%). --vh mengompensasi zoom:
+/* Tampilan layar di-zoom 90% (cetak tetap 100%). --vh mengompensasi zoom:
    nilai 100vh tidak ikut dikecilkan zoom, sehingga tinggi berbasis vh harus
    dibagi zoom agar visualnya seluas layar (dipakai bila cetak: media screen
    tidak cocok → --vh kembali 100vh polos). Tanpa kompensasi, max-width .content
    ikut mengecil 1280px→858px visual dan menyisakan area kosong di kanan jendela
    lebar — karena itu di layar .content dilepas dari cap (lebar penuh). */
 @media screen {
-  html { zoom: 0.67; }
+  html { zoom: 0.9; }
   html .content { max-width: none; }
-  :root { --vh: calc(100vh / 0.67); }
+  :root { --vh: calc(100vh / 0.9); }
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -1427,6 +1427,16 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
   body.print-kwitansi-img #modalBackdrop { display: none !important; }
   body.print-kwitansi-img #kw-print-img {
     display: block !important; position: static; padding: 0; margin: 0;
+    text-align: center;
+  }
+  /* Tinggi dicap setengah area cetak A4 (297 − 2×12 mm = 273 mm → 136,5 mm),
+     lebar ikut menyusut menurut rasio gambar dan ditengahkan — kwitansi tak lagi
+     memakan ±69% tinggi halaman (dulu width:100% → 186×189 mm). Bila kertas lebih
+     sempit dari lebar hasil hitungan, max-width memotongnya lalu tinggi ikut
+     mengecil sehingga rasio gambar tetap utuh. */
+  body.print-kwitansi-img #kw-print-img img {
+    display: block; width: auto; height: 136.5mm;
+    max-width: 100%; margin: 0 auto;
   }
 }
 #kw-print-img { display: none; }
