@@ -41,6 +41,16 @@
   html .content { max-width: none; }
   :root { --vh: calc(100vh / 0.9); }
 }
+/* Layar sempit (HP / tablet potret) — zoom dimatikan agar tampilan seukuran
+   asli dan konten memakai lebar penuh jendela. Pada 0.9 teks 11,5px menyusut
+   jadi 10,4px dan lebar layout ikut menyusut (390px viewport → 433px CSS),
+   sehingga portal wali terasa kecil. Ambang 860px dipakai bersama dengan
+   titik ganti layout mobile di bawah (sidebar tersembunyi). --vh kembali
+   100vh polos karena tak ada zoom yang perlu dikompensasi. */
+@media screen and (max-width: 860px) {
+  html { zoom: 1; }
+  :root { --vh: 100vh; }
+}
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body { height: 100%; }
@@ -693,6 +703,10 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
 
 /* ---------------- KWITANSI ---------------- */
 .kw-grid { grid-template-columns: .9fr 1.1fr; align-items: start; }
+/* Anak grid harus boleh menyusut di bawah lebar kontennya (min-width:0),
+   kalau tidak track melebar mengikuti tabel 6 kolom / pratinjau 205mm dan
+   halaman jadi bisa bergeser horizontal pada jendela sempit (zoom 1). */
+.kw-grid > * { min-width: 0; }
 /* Pratinjau BKM dikunci selebar slot cetak laporan (F4 3-up → 205mm, lihat KW3_LAYOUT)
    supaya yang dilihat di halaman Kwitansi sama besar dengan yang tercetak. */
 .kw-prev { width: 205mm; max-width: 100%; margin: 0 auto; }
