@@ -510,6 +510,8 @@ function auth_publik(string $p, string $method, ?string $act, array $body): bool
 function pengguna_bersih(array $u, array $db): array {
     $sid = (string)($u['santri_id'] ?? '');
     $s   = $sid !== '' ? find_by_id($db['santri'], $sid) : null;
+    $hp  = '';
+    if ($s) { $hp = trim((string)($s['no_wa'] ?? '')); if ($hp === '') { $hp = trim((string)($s['telepon'] ?? '')); } }
     return [
         'id'          => (string)($u['id'] ?? ''),
         'peran'       => (string)($u['peran'] ?? 'wali'),
@@ -518,10 +520,11 @@ function pengguna_bersih(array $u, array $db): array {
         'santri_id'   => $sid,
         'nama_santri' => $s ? (string)$s['nama'] : '',
         'kelas'       => $s ? (string)$s['kelas'] : '',
-        'no_wa'       => $s ? (string)$s['no_wa'] : '',
+        'no_wa'       => $hp,
         'aktif'       => (bool)($u['aktif'] ?? true),
         'dibuat'      => (string)($u['dibuat'] ?? ''),
         'ubah'        => (string)($u['ubah'] ?? ''),
+        'sandi_kirim' => (string)($u['sandi_kirim'] ?? ''),
     ];
 }
 
@@ -532,6 +535,61 @@ function pengguna_sinkron_counter(array &$db): void {
         if (preg_match('/(\d+)$/', (string)($u['id'] ?? ''), $m)) { $n = max($n, (int)$m[1]); }
     }
     $db['counters']['pengguna'] = $n;
+}
+
+/** Kata sandi acak utk daftar login wali —8 karakter huruf/angka (tanpa 0/O/1/l/I) */
+function sandi_acak(int $n = 8): string {
+    $al = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    $s  = '';
+    for ($i = 0; $i < $n; $i++) { $s .= $al[random_int(0, strlen($al) - 1)]; }
+    return $s;
+}
+
+/** URL aplikasi (penyewaan dari host request) — utk tautan masuk di pesan WhatsApp */
+function app_url(): string {
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+    $dir = str_replace('\\', '/', dirname((string)($_SERVER['SCRIPT_NAME'] ?? '/api.php')));
+    $dir = ($dir === '/' || $dir === '.' || $dir === '') ? '' : rtrim($dir, '/');
+    return ($https ? 'https' : 'http') . '://' . (string)($_SERVER['HTTP_HOST'] ?? 'localhost') . $dir . '/';
+}
+
+/** Isi pesan WhatsApp kredensial akun wali (nama pengguna + kata sandi + tautan masuk) */
+function wa_pesan_akun(string $url, string $user, string $sandi, string $namaSantri, string $kelas): string {
+    return implode("\n", [
+        "Assalamu'alaikum warahmatullahi wabarakatuh.",
+        '',
+        'Yth. Bapak/Ibu Wali' . ($namaSantri !== '' ? ' dari ' . $namaSantri . ($kelas !== '' ? ' (' . $kelas . ')' : '') : ''),
+        '',
+        'Akun Portal Wali sudah dibuat:',
+        '',
+        'Nama pengguna : ' . $user,
+        'Kata sandi    : ' . $sandi,
+        '',
+        'Silakan masuk di:',
+        $url,
+        '',
+        'Setelah masuk, mohon ganti kata sandi Anda melalui menu Akun.',
+        'Terima kasih.',
+    ]);
+}
+
+/** Antre pesan kredensial akun wali ke bot (tipe akun, tanpa gambar) */
+function wa_antre_akun(array &$db, string $hp, string $nama, string $pesan, string $ref = ''): void {
+    $db['antre_wa'][] = [
+        'id'        => uid($db, 'antre'),
+        'tipe'      => 'akun',
+        'ref'       => (string)$ref,
+        'ref_tipe'  => 'pengguna',
+        'no_bkm'    => '',
+        'nama'      => (string)$nama,
+        'no_hp'     => (string)$hp,
+        'pesan'     => (string)$pesan,
+        'gambar'    => '',
+        'status'    => 'antre',
+        'percobaan' => 0,
+        'dibuat'    => date('c'),
+    ];
 }
 
 /* ---------- status / login / logout / ganti sandi ---------- */
@@ -611,6 +669,8 @@ if ($p === 'auth') {
             if (!password_verify($lama, (string)$db['pengguna'][$idxU]['sandi'])) { fail('Kata sandi lama salah', 401); }
             $db['pengguna'][$idxU]['sandi'] = sandi_hash_baru($baru);
             $db['pengguna'][$idxU]['ubah']  = date('c');
+            /* penanda sandi sudah diganti PEMILIKNYA — kirim-massal tak boleh menimpa */
+            $db['pengguna'][$idxU]['ubah_sandi_wali'] = date('c');
             db_save($db);
             out(['ok' => true, 'pesan' => 'Kata sandi berhasil diganti']);
         }
@@ -700,6 +760,8 @@ if (!$publik) {
  * AKUN LOGIN (ADMIN & WALI SANTRI) — kelola dari Pengaturan
  * GET    p=pengguna                       daftar akun (tanpa hash sandi)
  * POST   p=pengguna {peran, username, sandi, nama, santri_id, aktif}
+ * POST   p=pengguna {act:'daftar-wali', kirim}          daftar login wali massal (username = no HP)
+ * POST   p=pengguna {act:'kirim-akun', id|semua:true}   kirim kredensial via WhatsApp (sandi baru acak)
  * PUT    p=pengguna&id=USN-00001 {…}      ubah (sandi opsional)
  * DELETE p=pengguna&id=USN-00001          hapus
  * ========================================================= */
@@ -715,6 +777,142 @@ if ($p === 'pengguna') {
             return strcasecmp($a['nama_santri'] ?: $a['nama'], $b['nama_santri'] ?: $b['nama']);
         });
         out(['list' => $list, 'jumlah' => count($list)]);
+    }
+
+    /* ---------- DAFTAR LOGIN WALI MASSAL + KIRIM KREDENSIAL WHATSAPP ----------
+     * POST p=pengguna {act:'daftar-wali', kirim:true}
+     *   buat akun untuk semua santri ber-no HP yang belum punya akun wali;
+     *   username = angka no HP, kata sandi acak (hanya dikembalikan sekali di sini).
+     * POST p=pengguna {act:'kirim-akun', id}         → 1 akun
+     * POST p=pengguna {act:'kirim-akun', semua:true} → seluruh akun wali (kumulatif)
+     *   sandi lama DIGANTI dgn acak baru lalu dikirim — akun yang sandinya sudah
+     *   diganti pemiliknya sendiri dilewati saat kirim massal. */
+    if ($method === 'POST' && in_array((string)($body['act'] ?? ''), ['daftar-wali', 'kirim-akun'], true)) {
+        auth_admin($db);
+        $actP  = (string)$body['act'];
+        $urlP  = app_url();
+
+        if ($actP === 'daftar-wali') {
+            $kirim = !isset($body['kirim']) || (bool)$body['kirim'];
+            $dibuat = []; $lewati = 0; $tanpaHp = 0; $antre = 0;
+            $pakaiUser = []; $punyaAkun = [];
+            foreach (($db['pengguna'] ?? []) as $uK) {
+                $pakaiUser[lower(trim((string)($uK['username'] ?? '')))] = true;
+                if ((string)($uK['peran'] ?? '') === 'wali' && (string)($uK['santri_id'] ?? '') !== '') {
+                    $punyaAkun[(string)$uK['santri_id']] = true;
+                }
+            }
+            foreach (($db['santri'] ?? []) as $sD) {
+                $sidP = (string)($sD['id'] ?? '');
+                if ($sidP === '' || isset($punyaAkun[$sidP])) { $lewati++; continue; }
+                $hpRaw = trim((string)($sD['no_wa'] ?? ''));
+                if ($hpRaw === '') { $hpRaw = trim((string)($sD['telepon'] ?? '')); }
+                $userP = preg_replace('/[^0-9]/', '', $hpRaw);
+                if ($userP === '' || strlen($userP) < 8) { $tanpaHp++; continue; }
+                if (isset($pakaiUser[$userP])) { $lewati++; continue; }
+                $namaSan  = (string)($sD['nama'] ?? '');
+                $kelasSan = (string)($sD['kelas'] ?? '');
+                $sandiP   = sandi_acak();
+                $recP = [
+                    'id'          => uid($db, 'pengguna'),
+                    'peran'       => 'wali',
+                    'username'    => $userP,
+                    'sandi'       => sandi_hash_baru($sandiP),
+                    'nama'        => 'Wali ' . $namaSan,
+                    'santri_id'   => $sidP,
+                    'aktif'       => true,
+                    'dibuat'      => date('c'),
+                    'sandi_kirim' => '',
+                ];
+                $db['pengguna'][] = $recP;
+                $pakaiUser[$userP] = true;
+                $punyaAkun[$sidP] = true;
+                $rowP = [
+                    'id'          => (string)$recP['id'],
+                    'nama'        => (string)$recP['nama'],
+                    'nama_santri' => $namaSan,
+                    'kelas'       => $kelasSan,
+                    'username'    => $userP,
+                    'sandi'       => $sandiP,
+                    'no_hp'       => '',
+                ];
+                if ($kirim) {
+                    $hpP = wa_format_hp($hpRaw);
+                    if ($hpP !== '') {
+                        wa_antre_akun($db, $hpP, $namaSan !== '' ? $namaSan : $recP['nama'],
+                            wa_pesan_akun($urlP, $userP, $sandiP, $namaSan, $kelasSan), (string)$recP['id']);
+                        $db['pengguna'][count($db['pengguna']) - 1]['sandi_kirim'] = date('c');
+                        $rowP['no_hp'] = $hpP;
+                        $antre++;
+                    }
+                }
+                $dibuat[] = $rowP;
+            }
+            db_save($db);
+            out([
+                'ok'      => true,
+                'dibuat'  => $dibuat,
+                'lewati'  => $lewati,
+                'tanpa_hp'=> $tanpaHp,
+                'antre'   => $antre,
+                'url'     => $urlP,
+                'pesan'   => count($dibuat) . ' akun wali dibuat'
+                    . ($kirim ? ', ' . $antre . ' pesan WhatsApp diantrekan' : '')
+                    . ($tanpaHp ? ', ' . $tanpaHp . ' santri tanpa no. HP valid' : ''),
+            ], 201);
+        }
+
+        $idK   = trim((string)($body['id'] ?? ''));
+        $semua = !empty($body['semua']);
+        if ($idK === '' && !$semua) { fail('Pilih akun yang akan dikirim'); }
+        $listK = []; $antreK = 0; $tanpaHpK = 0; $lewatiK = 0; $ketemu = false;
+        foreach (($db['pengguna'] ?? []) as $iK => $uK) {
+            if ((string)($uK['peran'] ?? '') !== 'wali') { continue; }
+            if ($idK !== '' && (string)$uK['id'] !== $idK) { continue; }
+            $ketemu = true;
+            if ($semua) {
+                $kirimTerakhir = (string)($uK['sandi_kirim'] ?? '');
+                $ubahWali      = (string)($uK['ubah_sandi_wali'] ?? '');
+                if ($kirimTerakhir !== '' && $ubahWali !== '' && strcmp($ubahWali, $kirimTerakhir) > 0) { $lewatiK++; continue; }
+            }
+            $sidK = (string)($uK['santri_id'] ?? '');
+            $sK   = $sidK !== '' ? find_by_id($db['santri'], $sidK) : null;
+            $hpRawK = $sK ? trim((string)($sK['no_wa'] ?? '')) : '';
+            if ($hpRawK === '' && $sK) { $hpRawK = trim((string)($sK['telepon'] ?? '')); }
+            $hpK = wa_format_hp($hpRawK);
+            if ($hpK === '') { $tanpaHpK++; continue; }
+            $namaSanK = $sK ? (string)$sK['nama'] : '';
+            $kelasK   = $sK ? (string)$sK['kelas'] : '';
+            $sandiK   = sandi_acak();
+            $db['pengguna'][$iK]['sandi']       = sandi_hash_baru($sandiK);
+            $db['pengguna'][$iK]['sandi_kirim'] = date('c');
+            wa_antre_akun($db, $hpK, $namaSanK !== '' ? $namaSanK : (string)$uK['nama'],
+                wa_pesan_akun($urlP, (string)$uK['username'], $sandiK, $namaSanK, $kelasK), (string)$uK['id']);
+            $antreK++;
+            $listK[] = [
+                'id'          => (string)$uK['id'],
+                'nama'        => (string)$uK['nama'],
+                'nama_santri' => $namaSanK,
+                'kelas'       => $kelasK,
+                'username'    => (string)$uK['username'],
+                'sandi'       => $sandiK,
+                'no_hp'       => $hpK,
+            ];
+            if ($idK !== '') { break; }
+        }
+        if ($idK !== '' && !$ketemu) { fail('Akun tidak ditemukan', 404); }
+        db_save($db);
+        out([
+            'ok'       => true,
+            'dikirim'  => $listK,
+            'antre'    => $antreK,
+            'lewati'   => $lewatiK,
+            'tanpa_hp' => $tanpaHpK,
+            'url'      => $urlP,
+            'pesan'    => $antreK . ' pesan WhatsApp diantrekan'
+                . ($lewatiK ? ', ' . $lewatiK . ' dilewati (sandi sudah diganti pemiliknya)' : '')
+                . ($tanpaHpK ? ', ' . $tanpaHpK . ' tanpa no. HP' : ''),
+        ]);
     }
 
     if ($method === 'POST') {

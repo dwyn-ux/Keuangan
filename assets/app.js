@@ -9367,12 +9367,10 @@ async function kwitansiCanvas(x, set) {
   /* ---------- judul section ---------- */
   {
     const sec = 'Keterangan dan Rincian', fSec = { bold: true, size: 14.5, color: INK };
-    const wSec = tw(sec, fSec);
-    const lnY = y + 10 + 9;
+    const lnY = y + 10 + 14 + 7;
     txt(sec, cxC, y + 10 + 14, { ...fSec, align: 'center' });
-    garis(L, lnY, cxC - wSec / 2 - 16, lnY, 1, INK);
-    garis(cxC + wSec / 2 + 16, lnY, R, lnY, 1, INK);
-    y += 10 + 17 + 8;
+    garis(L, lnY, R, lnY, 1, INK);
+    y += 10 + 17 + 15;
   }
 
   /* ---------- blok info (Nama/Kelas · Ket/Via) ---------- */
@@ -10204,7 +10202,7 @@ async function pageKwitansi() {
             <button class="btn-icon" id="k-riwayat" title="Riwayat kirim WhatsApp">🕓</button>
           </div>
         </div>
-        ${it ? (f.lihat ? `<div class="card-pad">${kwReceiptHTML(it, set)}</div>` : '')
+        ${it ? (f.lihat ? `<div class="card-pad"><div class="kw-prev">${kwReceiptHTML(it, set)}</div></div>` : '')
             : `<div class="card-pad">${kwReceiptHTML(null, set)}</div>`}
       </div>
     </div>
@@ -10231,7 +10229,7 @@ async function pageKwitansi() {
         <thead><tr><th>Dibuat</th><th>Dokumen</th><th>Nama</th><th>No HP</th><th>Status</th><th>Catatan</th><th></th></tr></thead>
         <tbody>${rl.map(a => `<tr>
           <td class="nowrap">${a.dibuat ? tglLabel(String(a.dibuat).slice(0, 10)) : '-'} <span class="muted">${String(a.dibuat || '').slice(11, 16)}</span></td>
-          <td class="nowrap"><span class="badge ${a.tipe === 'surat' ? 'sebagian' : 'lunas'}">${a.tipe === 'surat' ? 'Surat' : 'Kwitansi'}</span><br><strong>${esc(a.ref || a.no_bkm || '-')}</strong></td>
+          <td class="nowrap"><span class="badge ${a.tipe === 'surat' ? 'sebagian' : 'lunas'}">${a.tipe === 'surat' ? 'Surat' : a.tipe === 'akun' ? 'Akun' : 'Kwitansi'}</span><br><strong>${esc(a.ref || a.no_bkm || '-')}</strong></td>
           <td>${esc(a.nama)}</td>
           <td class="nowrap">${esc(a.no_hp)}</td>
           <td><span class="badge ${a.status === 'terkirim' ? 'lunas' : a.status === 'gagal' ? 'belum' : 'sebagian'}">${esc(a.status || '-')}</span></td>
@@ -10704,7 +10702,7 @@ async function pagePengaturan() {
         : '<strong>Antrian Kosong (0 Pesan)</strong>';
       const sub = $('#wb-antri-sub');
       if (sub) sub.textContent = n
-        ? (r.pending || []).map(x => (x.tipe === 'surat' ? 'Surat ' : x.tipe === 'rekap' ? 'Rekap ' : 'Kwitansi ') + (x.ref || '-') + ' → ' + x.no_hp + ' (' + x.status + ')').join(' · ')
+        ? (r.pending || []).map(x => (x.tipe === 'surat' ? 'Surat ' : x.tipe === 'rekap' ? 'Rekap ' : x.tipe === 'akun' ? 'Akun ' : 'Kwitansi ') + (x.ref || '-') + ' → ' + x.no_hp + ' (' + x.status + ')').join(' · ')
         : 'Tidak ada pesan dalam antrian pengiriman.';
       const bBatal = $('#wb-antri-batal');
       if (bBatal) bBatal.disabled = !n;
@@ -10938,10 +10936,11 @@ async function pageAkun() {
       <td>${u.aktif ? '<span class="badge aktif">aktif</span>' : '<span class="badge cuti">nonaktif</span>'}</td>
       <td class="no-print" style="text-align:right;white-space:nowrap">
         <button class="btn btn-sm" data-pret="${esc(u.santri_id)}" ${u.santri_id ? '' : 'disabled'}>Pratinjau</button>
+        <button class="btn btn-sm" data-kirim="${esc(u.id)}" title="Kirim nama pengguna & kata sandi via WhatsApp">📤</button>
         <button class="btn btn-sm" data-edit="${esc(u.id)}">Ubah</button>
         <button class="btn btn-sm btn-danger" data-hapus="${esc(u.id)}">Hapus</button>
       </td>
-    </tr>`).join('') : `<tr><td colspan="4" class="muted">Belum ada akun wali. Buat satu agar orang tua santri bisa melihat tagihan & saldo.</td></tr>`;
+    </tr>`).join('') : `<tr><td colspan="4" class="muted">Belum ada akun wali. Pakai tombol <strong>Daftar Login Wali</strong> untuk membuat sekaligus untuk semua santri ber-no HP.</td></tr>`;
 
   const barisUpj = upjList.length ? upjList.map(u => `
     <tr>
@@ -10960,7 +10959,9 @@ async function pageAkun() {
         <div><h3>🔐 Akun Login &amp; Hak Akses</h3>
           <span class="muted">Akun admin untuk pengurus · akun wali untuk portal orang tua · akun UPJ untuk Kas Khusus Keluar</span></div>
         <div class="flex" style="gap:8px;flex-wrap:wrap">
-          <button class="btn btn-sm btn-primary" id="a-tambah">＋ Akun Wali</button>
+          <button class="btn btn-sm btn-primary" id="a-daftar-wali" title="Buat akun wali untuk semua santri ber-no HP — username = no HP, sandi acak, dikirim via WhatsApp">📋 Daftar Login Wali</button>
+          <button class="btn btn-sm" id="a-kirim-wali" title="Buat sandi baru untuk semua akun lalu kirim ke wali via WhatsApp">📤 Kirim Sandi Semua Wali</button>
+          <button class="btn btn-sm" id="a-tambah">＋ Akun Satuan</button>
           <button class="btn btn-sm" id="a-tambah-upj">＋ Akun UPJ</button>
         </div>
       </div>
@@ -11028,6 +11029,13 @@ async function pageAkun() {
 
   $('#a-tambah').onclick = () => formAkunWali(null, list, () => pageAkun());
   $('#a-tambah-upj').onclick = () => formAkunUpj(null, list, () => pageAkun());
+  $('#a-daftar-wali').onclick = () => daftarLoginWali(list, () => pageAkun());
+  $('#a-kirim-wali').onclick = () => kirimSandiWali('', '', () => pageAkun());
+
+  $$('[data-kirim]', box).forEach(b => b.onclick = () => {
+    const u = list.find(x => x.id === b.dataset.kirim);
+    kirimSandiWali(b.dataset.kirim, u ? u.nama : '', () => pageAkun());
+  });
 
   $$('[data-editupj]', box).forEach(b => b.onclick = () => formAkunUpj(b.dataset.editupj, list, () => pageAkun()));
   $$('[data-hapusupj]', box).forEach(b => b.onclick = async () => {
@@ -11107,6 +11115,115 @@ async function formAkunWali(id, list, selesai) {
       selesai && selesai();
     } catch (e) { toast(e.message, 'error'); }
   };
+}
+
+/* ---------- DAFTAR LOGIN WALI MASSAL ----------
+   username = angka no HP wali, kata sandi dibuat acak server lalu dikirim
+   ke wali via WhatsApp (antrean bot). Sandi hanya tampil sekali di hasil. */
+async function daftarLoginWali(list, selesai) {
+  let santri = [];
+  try { santri = await API.get('/api/santri'); }
+  catch (e) { return toast('Gagal memuat data santri: ' + e.message, 'error'); }
+  const punya = {};
+  list.forEach(u => { if (u.peran === 'wali' && u.santri_id) punya[u.santri_id] = true; });
+  const siap = [], tanpaHp = [];
+  santri.forEach(s => {
+    const d = String(s.no_wa || s.telepon || '').replace(/\D/g, '');
+    if (d.length < 8) { tanpaHp.push(s); return; }
+    if (punya[s.id]) return;
+    siap.push(s);
+  });
+  const sudahAkun = santri.length - siap.length - tanpaHp.length;
+
+  if (!siap.length) {
+    return openModal('Daftar Login Wali', `
+      <p class="hint">Tidak ada santri baru yang bisa dibuat akunnya.</p>
+      <ul class="hint" style="margin:10px 0 0 18px">
+        <li>${sudahAkun} santri sudah punya akun wali</li>
+        <li>${tanpaHp.length} santri tanpa no. HP valid (isi di Data Santri)</li>
+      </ul>`,
+      `<button class="btn btn-primary" onclick="closeModal()">Tutup</button>`, 520);
+  }
+
+  openModal('Daftar Login Wali (Massal)', `
+    <p class="hint">Akun dibuat untuk <strong>${siap.length} santri</strong> yang belum punya akun wali.
+      <strong>Nama pengguna = nomor HP wali</strong> (angka saja), kata sandi dibuat otomatis oleh sistem.</p>
+    <div class="akun-hak" style="margin-top:12px">
+      <div><span class="badge aktif">${siap.length} dibuat</span><p>Belum punya akun &amp; no. HP valid.</p></div>
+      <div><span class="badge sebagian">${sudahAkun} sudah ada</span><p>Sudah punya akun wali — dilewati.</p></div>
+      <div><span class="badge belum">${tanpaHp.length} tanpa HP</span><p>No. HP kosong / tidak valid.</p></div>
+    </div>
+    <label style="display:flex;gap:8px;align-items:flex-start;margin-top:14px;font-size:13px;cursor:pointer">
+      <input type="checkbox" id="dw-kirim" checked style="width:auto;margin-top:3px">
+      <span>Kirim pesan WhatsApp berisi nama pengguna, kata sandi &amp; tautan masuk ke setiap wali</span>
+    </label>`,
+    `<button class="btn" onclick="closeModal()">Batal</button>
+     <button class="btn btn-primary" id="dw-ok">Buat ${siap.length} Akun</button>`, 560);
+
+  $('#dw-ok').onclick = async () => {
+    const b = $('#dw-ok'); b.disabled = true; b.textContent = 'Memproses…';
+    try {
+      const r = await API.post('/api/pengguna', { act: 'daftar-wali', kirim: $('#dw-kirim').checked });
+      hasilAkunWali(r, selesai, 'Akun Wali Berhasil Dibuat');
+    } catch (e) { toast(e.message, 'error'); b.disabled = false; b.textContent = 'Buat ' + siap.length + ' Akun'; }
+  };
+}
+
+/* kirim (ulang) kredensial — id kosong = kirim massal ke semua akun wali */
+async function kirimSandiWali(id, nama, selesai) {
+  const massal = !id;
+  const tanya = massal
+    ? 'Buat kata sandi BARU untuk semua akun wali lalu kirim ke mereka via WhatsApp?\n\nAkun yang sandinya sudah diganti pemiliknya sendiri akan dilewati.'
+    : `Kirim nama pengguna & kata sandi untuk "${nama}" via WhatsApp?\n\nKata sandi lama akan DIGANTI dengan yang baru.`;
+  if (!confirm(tanya)) return;
+  try {
+    const r = await API.post('/api/pengguna', massal ? { act: 'kirim-akun', semua: true } : { act: 'kirim-akun', id });
+    hasilAkunWali(r, selesai, massal ? 'Kirim Sandi ke Semua Wali' : 'Kirim Sandi — ' + (nama || ''));
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/* tampilan hasil pembuatan / pengiriman kredensial + tombol salin */
+function hasilAkunWali(r, selesai, judul) {
+  const rows = r.dibuat || r.dikirim || [];
+  const url = r.url || '';
+  if (!rows.length) {
+    openModal(judul || 'Kirim Kredensial', `
+      <p class="hint">${esc(r.pesan || 'Tidak ada pesan yang bisa diantrekan.')}</p>`,
+      `<button class="btn btn-primary" onclick="closeModal()">Tutup</button>`, 520);
+    selesai && selesai();
+    return;
+  }
+  const barisTabel = rows.map((u, i) => `<tr>
+      <td>${i + 1}</td>
+      <td>${esc(u.nama_santri || u.nama)}${u.kelas ? `<br><small class="muted">${esc(u.kelas)}</small>` : ''}</td>
+      <td><strong>${esc(u.nama)}</strong></td>
+      <td><code>${esc(u.username)}</code></td>
+      <td><code>${esc(u.sandi)}</code></td>
+      <td class="nowrap">${esc(u.no_hp || '—')}</td>
+    </tr>`).join('');
+
+  openModal(judul || 'Akun Wali Berhasil Dibuat', `
+    <p class="hint">${esc(r.pesan || '')}</p>
+    <div class="table-wrap" style="margin-top:10px">
+      <table>
+        <thead><tr><th>#</th><th>Santri</th><th>Nama Wali</th><th>Nama Pengguna</th><th>Kata Sandi</th><th>No HP</th></tr></thead>
+        <tbody>${barisTabel}</tbody>
+      </table>
+    </div>
+    <p class="hint" style="margin-top:10px">⚠️ Kata sandi hanya ditampilkan <strong>sekali</strong> di sini — salin sebelum menutup jendela.</p>
+    ${url ? `<p class="hint" style="margin-top:4px">Tautan masuk: <code>${esc(url)}</code></p>` : ''}`,
+    `<button class="btn" id="dw-salin">📋 Salin Semua</button>
+     <button class="btn btn-primary" onclick="closeModal()">Selesai</button>`, 720);
+
+  $('#dw-salin').onclick = async () => {
+    const t = ['Nama Santri\tNama Wali\tNama Pengguna\tKata Sandi\tNo HP']
+      .concat(rows.map(u => `${u.nama_santri || u.nama}\t${u.nama}\t${u.username}\t${u.sandi}\t${u.no_hp || ''}`))
+      .join('\n');
+    let ok = false;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) {}
+    toast(ok ? 'Disalin ke papan klip' : 'Gagal menyalin — salin manual dari tabel', ok ? '' : 'error');
+  };
+  selesai && selesai();
 }
 
 /* form tambah/ubah akun UPJ — petugas Kas Khusus Keluar (tanpa santri) */
@@ -11283,8 +11400,11 @@ async function waliBeranda() {
       <div class="card-pad"><div class="wali-rows">${rowsTunggak}</div></div>
     </div>` : ''}
 
+    ${waliKartuSandi()}
+
     <p class="wali-footer muted">Data diperbarui langsung dari pesantren · akun <strong>${esc(SESI.username || '')}</strong></p>
   `;
+  waliPasangSandi();
   $$('.wali-saldo', c).forEach(b => b.onclick = () => { WALI_STATE.akun = b.dataset.akun; location.hash = '#/wali/mutasi'; });
   $$('[data-tag]', c).forEach(el => el.onclick = () => waliRiwayat(d.tunggakan.rows.find(r => r.id === el.dataset.tag)));
 }
@@ -11422,6 +11542,37 @@ async function waliMutasi() {
 }
 
 /* ---------------- Akun wali ---------------- */
+/** kartu ganti kata sandi — dipakai di Beranda (dashboard) & halaman Akun */
+function waliKartuSandi() {
+  return `
+    <div class="card">
+      <div class="card-head"><h3>🔑 Ganti Kata Sandi</h3></div>
+      <div class="card-pad">
+        <div class="form-grid">
+          <div class="field full"><label>Kata Sandi Lama</label>
+            <input type="password" id="ak-lama" autocomplete="current-password" placeholder="••••••••"></div>
+          <div class="field full"><label>Kata Sandi Baru (min. 4 karakter)</label>
+            <input type="password" id="ak-baru" autocomplete="new-password" placeholder="••••••••"></div>
+          <div class="field full"><button class="btn btn-primary btn-block" id="ak-save">💾 Simpan Kata Sandi</button></div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function waliPasangSandi() {
+  const b = $('#ak-save');
+  if (!b) return;
+  b.onclick = async () => {
+    const lama = $('#ak-lama').value, baru = $('#ak-baru').value;
+    if (lama.length < 1) return toast('Isi kata sandi lama', 'error');
+    if (baru.length < 4) return toast('Kata sandi baru minimal 4 karakter', 'error');
+    try {
+      const r = await API.post('/api/auth?act=ganti-sandi', { sandi_lama: lama, sandi_baru: baru });
+      toast(r.pesan); $('#ak-lama').value = ''; $('#ak-baru').value = '';
+    } catch (e) { toast(e.message, 'error'); }
+  };
+}
+
 function waliAkun() {
   waliNavAktif('akun');
   const s = (WALI_RINGKAS && WALI_RINGKAS.santri) || null;
@@ -11434,18 +11585,7 @@ function waliAkun() {
       ${s ? `<span class="wali-profil-santri">${esc(s.nama)} · ${esc(s.kelas || '')}</span>` : ''}
     </div></div>
 
-    <div class="card">
-      <div class="card-head"><h3>🔑 Ganti Kata Sandi</h3></div>
-      <div class="card-pad">
-        <div class="form-grid">
-          <div class="field full"><label>Kata Sandi Lama</label>
-            <input type="password" id="ak-lama" autocomplete="current-password" placeholder="••••••••"></div>
-          <div class="field full"><label>Kata Sandi Baru (min. 4 karakter)</label>
-            <input type="password" id="ak-baru" autocomplete="new-password" placeholder="••••••••"></div>
-          <div class="field full"><button class="btn btn-primary btn-block" id="ak-save">💾 Simpan Kata Sandi</button></div>
-        </div>
-      </div>
-    </div>
+    ${waliKartuSandi()}
 
     <div class="card card-pad wali-keluar">
       <strong>🚪 Keluar dari Akun</strong>
@@ -11453,15 +11593,7 @@ function waliAkun() {
       <button class="btn btn-danger btn-block" id="ak-keluar">Keluar</button>
     </div>
   `;
-  $('#ak-save').onclick = async () => {
-    const lama = $('#ak-lama').value, baru = $('#ak-baru').value;
-    if (lama.length < 1) return toast('Isi kata sandi lama', 'error');
-    if (baru.length < 4) return toast('Kata sandi baru minimal 4 karakter', 'error');
-    try {
-      const r = await API.post('/api/auth?act=ganti-sandi', { sandi_lama: lama, sandi_baru: baru });
-      toast(r.pesan); $('#ak-lama').value = ''; $('#ak-baru').value = '';
-    } catch (e) { toast(e.message, 'error'); }
-  };
+  waliPasangSandi();
   $('#ak-keluar').onclick = () => logout();
 }
 

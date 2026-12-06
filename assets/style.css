@@ -693,6 +693,9 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
 
 /* ---------------- KWITANSI ---------------- */
 .kw-grid { grid-template-columns: .9fr 1.1fr; align-items: start; }
+/* Pratinjau BKM dikunci selebar slot cetak laporan (F4 3-up → 205mm, lihat KW3_LAYOUT)
+   supaya yang dilihat di halaman Kwitansi sama besar dengan yang tercetak. */
+.kw-prev { width: 205mm; max-width: 100%; margin: 0 auto; }
 .kw-list { max-height: 560px; overflow: auto; }
 .kw-row { cursor: pointer; }
 .kw-row.on, .kw-row.on:hover { background: var(--green-50); }
@@ -810,13 +813,15 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
 
 /* --- isi --- */
 .kw2-sec {
-  display: flex; align-items: center; gap: 14px;
+  text-align: center;
   font-weight: 800; font-size: 14.5px; letter-spacing: .3px; color: var(--k-h2);
   padding: 10px 20px 8px;
 }
-.kw2-sec::before, .kw2-sec::after { content: ""; flex: 1 1 auto; height: 1px; }
-.kw2-sec::before { background: linear-gradient(90deg, transparent, var(--k-line)); }
-.kw2-sec::after { background: linear-gradient(90deg, var(--k-line), transparent); }
+/* garis rata penuh di BAWAH tulisan — bukan kiri/kanan seperti dulu */
+.kw2-sec::after {
+  content: ""; display: block; height: 1px; margin-top: 7px;
+  background: linear-gradient(90deg, transparent, var(--k-line) 15%, var(--k-line) 85%, transparent);
+}
 .kw2-info { width: calc(100% - 32px); margin: 4px 16px 0; border-collapse: collapse; font-size: 13.5px; }
 .kw2-info td { padding: 5px 4px; vertical-align: top; }
 .kw2-info .k { color: var(--k-h2); font-weight: 700; white-space: nowrap; width: 78px; }
@@ -959,7 +964,6 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
 
 /* --- judul section --- */
 .kw-bkm .kw2-sec { color: #111; letter-spacing: .4px; }
-.kw-bkm .kw2-sec::before { background: #111; }
 .kw-bkm .kw2-sec::after { background: #111; }
 
 /* --- blok info + garis pengisi --- */
