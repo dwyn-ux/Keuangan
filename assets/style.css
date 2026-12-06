@@ -707,9 +707,11 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
    kalau tidak track melebar mengikuti tabel 6 kolom / pratinjau 205mm dan
    halaman jadi bisa bergeser horizontal pada jendela sempit (zoom 1). */
 .kw-grid > * { min-width: 0; }
-/* Pratinjau BKM dikunci selebar slot cetak laporan (F4 3-up → 205mm, lihat KW3_LAYOUT)
-   supaya yang dilihat di halaman Kwitansi sama besar dengan yang tercetak. */
+/* Pratinjau BKM/BKK = gambar kanvas (sama persis dengan Cetak / Simpan PNG / WA).
+   Lebar dikunci 205mm = slot cetak laporan (F4 3-up, lihat KW3_LAYOUT) supaya yang
+   dilihat di layar seukuran yang tercetak; tinggi ikut rasio gambar (0,519). */
 .kw-prev { width: 205mm; max-width: 100%; margin: 0 auto; }
+.kw-prev img { display: block; width: 100%; height: auto; }
 .kw-list { max-height: 560px; overflow: auto; }
 .kw-row { cursor: pointer; }
 .kw-row.on, .kw-row.on:hover { background: var(--green-50); }
@@ -1443,13 +1445,14 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
     display: block !important; position: static; padding: 0; margin: 0;
     text-align: center;
   }
-  /* Tinggi dicap setengah area cetak A4 (297 − 2×12 mm = 273 mm → 136,5 mm),
-     lebar ikut menyusut menurut rasio gambar dan ditengahkan — kwitansi tak lagi
-     memakan ±69% tinggi halaman (dulu width:100% → 186×189 mm). Bila kertas lebih
-     sempit dari lebar hasil hitungan, max-width memotongnya lalu tinggi ikut
-     mengecil sehingga rasio gambar tetap utuh. */
+  /* Kwitansi dicetak LEBAR PENUH (100% area cetak A4 = 186 mm); tingginya ikut
+     rasio gambar. Kanvas kini digambar lebar-pendek dengan rasio 0,519 persis
+     seperti slot kwitansi di Cetak Laporan (205,1 × 106,4 mm), sehingga tinggi
+     cetak ≈ 96 mm (±35% halaman) — dulu rasio hampir persegi membuat lebar penuh
+     jadi 189 mm atau 69% tinggi halaman. max-width menjaga rasio tetap utuh bila
+     kertas lebih sempit dari lebar hasil hitungan. */
   body.print-kwitansi-img #kw-print-img img {
-    display: block; width: auto; height: 136.5mm;
+    display: block; width: 100%; height: auto;
     max-width: 100%; margin: 0 auto;
   }
 }

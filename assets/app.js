@@ -9215,7 +9215,7 @@ function kwReceiptHTML(x, set) {
 }
 
 /* Gambar PNG kwitansi BKM — format baru: kop hijau, rincian, kekurangan, footer */
-async function kwitansiCanvas(x, set) {
+async function kwitansiCanvas(x, set, _W, _imgs) {
   const items = Array.isArray(x.items) && x.items.length ? x.items
     : [{ label_tagihan: x.label_tagihan || x.keterangan || x.akun || 'Pembayaran iuran', nominal: x.nominal }];
   const kek = Array.isArray(x.kekurangan) ? x.kekurangan : [];
@@ -9233,13 +9233,20 @@ async function kwitansiCanvas(x, set) {
   });
   const ORN_SVG = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'><g fill='none' stroke='%23111' stroke-linecap='square'><path d='M6 62V24C6 14 14 6 24 6h34' stroke-width='2.6'/><path d='M14 62V28c0-7.7 6.3-14 14-14h32' stroke-width='1.2'/><path d='M6 44l12-12M6 55l23-23M29 6l12 12' stroke-width='1'/><path d='M24 24c6.6 0 12 5.4 12 12' stroke-width='1.1'/><path d='M40 6v10M6 40h10' stroke-width='1'/></g><path d='M24 15.5l4.5 4.5L24 24.5 19.5 20z' fill='%23111'/><path d='M15.5 24l4.5 4.5L15.5 33 11 28.5z' fill='%23111'/><circle cx='36' cy='36' r='3.2' fill='none' stroke='%23111' stroke-width='1.3'/></svg>";
   const WM_SVG = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'><g fill='none' stroke='%23000' stroke-width='2.4'><path d='M60 5 L79 24 L98 43 L117 60 L98 77 L79 96 L60 115 L41 96 L22 77 L3 60 L22 43 L41 24 Z'/><path d='M60 24 L77 41 L94 60 L77 79 L60 96 L43 79 L26 60 L43 41 Z'/><rect x='34' y='34' width='52' height='52' transform='rotate(45 60 60)'/><circle cx='60' cy='60' r='16'/></g></svg>";
-  const [imLogo, imTtd, imCap, imBukti, imOrn, imWm] = await Promise.all([
+  const [imLogo, imTtd, imCap, imBukti, imOrn, imWm] = _imgs || await Promise.all([
     muatImg(set.logo), muatImg(set.ttd_bendahara), muatImg(set.cap), muatImg(x.bukti_transfer),
     muatImg(ORN_SVG), muatImg(WM_SVG)]);
 
   /* ---------- geometri (gaya klasik monokrom — sama dengan pratinjau HTML) ---------- */
   const INK = '#111', INK2 = '#333', PAPER = '#ffffff';
-  const W = 880, S = 2;
+  const S = 2;
+  /* Lebar gambar dihitung dari tinggi supaya rasio tinggi/lebar persis sama dengan
+     slot kwitansi di Cetak Laporan (F4 3-up: 205,1 × 106,4 mm = 0,519). Tinggi isi
+     nyaris konstan begitu lebar ≥1100 px (teks hanya makin renggang), jadi satu
+     langkah koreksi dari lebar percobaan 1100 sudah konvergen — kanvas jadi
+     lebar-pendek sehingga cetak A4 muat lebar penuh tanpa tinggi meluber. */
+  const RASIO_KW = 106.4 / 205.1;
+  const W = _W || 1100;
   const PAD = 10, INL = 52;                     // tepi isi & jarak kiri (ruang ornamen)
   const SIDEW = imBukti ? 210 : 0;              // lebar kolom foto bukti transfer
   const cx0 = PAD, cx1 = W - PAD;
@@ -9249,7 +9256,9 @@ async function kwitansiCanvas(x, set) {
   const headL = cx0 + INL, headR = cx1 - 56;
   const ORN = 40, ORN_IN = 12;
   const FOOTBAR_H = 38;
-  const HMAX = Math.round(W * 1.8);             // tinggi sementara (dipotong di akhir)
+  /* Tinggi kanvas sementara — harus selalu ≥ Htot, kalau tidak strip footer di
+     bawah ikut terpotong saat gambar temp dipindah ke kanvas akhir. */
+  const HMAX = Math.round(W * 1.8);
   const [nAtas, nBawah] = namaSplit(set.nama_pesantren);
   const ARABIC = "'Scheherazade New', 'Traditional Arabic', 'Arabic Typesetting', serif";
 
@@ -9569,6 +9578,15 @@ async function kwitansiCanvas(x, set) {
     og.restore();
   }
   og.drawImage(cv, 0, 0, W * S, Htot * S, 0, 0, W, Htot);
+  /* satu langkah koreksi: kalau rasio meleset dari RASIO_KW, gambar ulang dengan
+     lebar baru (tinggi sudah stabil sehingga langkah kedua pasti konvergen) */
+  if (!_W) {
+    const Wbaru = Math.round(Htot / RASIO_KW);
+    if (Math.abs(Wbaru - W) > 8) {
+      return kwitansiCanvas(x, set, Math.max(1000, Math.min(2600, Wbaru)),
+        [imLogo, imTtd, imCap, imBukti, imOrn, imWm]);
+    }
+  }
   return out;
 }
 
@@ -9890,11 +9908,9 @@ async function kwitansiBkkCanvas(j, set) {
   const HIJAU = '#e8b93a', HIJAU2 = '#6b5009', HL = '#f3e7c8';
   const TEKS = '#16130d', TEKS2 = '#5a5240', GARIS = '#d8c9a0';
   const DARK = '#1a1200', KERTAS = '#ffffff', EMAS_T = '#6b5009';
-  const W = 880, S = 2;
+  const S = 2;
   const M = 20;
   const SIDE = imSisi ? 240 : 0;
-  const CW = W - SIDE;
-  const x0 = M, wid = CW - M * 2, xEnd = x0 + wid;
 
   /* tinggi isi (dihitung dulu) */
   let h = 78;                                   // kop
@@ -9904,6 +9920,14 @@ async function kwitansiBkkCanvas(j, set) {
   h += 30 + 32 + 32 + 30;                       // tabel: header + baris + total + margin
   h += 170 + 16;                                // footer tanda tangan
   const natH = h;
+
+  /* Lebar digambar dari tinggi supaya rasio tinggi/lebar persis sama dengan slot
+     kwitansi di Cetak Laporan (205,1 × 106,4 mm = 0,519) — kanvas BKK ikut
+     lebar-pendek sehingga cetak A4 muat lebar penuh tanpa tinggi meluber. */
+  const RASIO_KW = 106.4 / 205.1;
+  const W = Math.max(1000, Math.min(2600, Math.round(natH / RASIO_KW)));
+  const CW = W - SIDE;
+  const x0 = M, wid = CW - M * 2, xEnd = x0 + wid;
 
   const MIN_H = Math.round(W * 99 / 210);
   const MAX_H = Math.round(W * 148.5 / 210);
@@ -10083,11 +10107,12 @@ async function bukaKwitansiBKK(id) {
   try { set = await API.get('/api/pengaturan'); }
   catch (e) { return toast('Gagal memuat pengaturan: ' + e.message, 'error'); }
   openModal('🧾 Kwitansi BKK ' + (j.no_bkk || ''), `
-    <div class="kw-print-area">${kwBkkHTML(j, set)}</div>`,
+    <div class="kw-print-area"><div class="kw-prev" id="kw-prev-bkk"><p class="muted">Membuat pratinjau…</p></div></div>`,
     `<button class="btn" onclick="closeModal()">Tutup</button>
      <button class="btn btn-primary" id="kw-bkk-print">🖨️ Cetak Kwitansi</button>
      <button class="btn btn-gold" id="kw-bkk-png">⬇ Simpan PNG</button>`, 720);
   document.body.classList.add('print-modal');
+  isiPratinjauKwitansi(j, set, () => kwitansiBkkCanvas(j, set), '#kw-prev-bkk');
   $('#kw-bkk-print').onclick = () => cetakKwitansiCanvas(() => kwitansiBkkCanvas(j, set));
   $('#kw-bkk-png').onclick = async () => {
     let cv;
@@ -10143,6 +10168,25 @@ window.addEventListener('beforeprint', kwSkalaCetak);
 window.addEventListener('afterprint', () => kwElemenCetak().forEach(el => {
   el.style.zoom = ''; el.style.transform = ''; el.style.width = ''; el.style.marginBottom = '';
 }));
+
+/* Pratinjau = gambar kanvas yang SAMA PERSIS dengan Cetak / Simpan PNG / WhatsApp
+   (WYSIWYG) — user tidak melihat satu tata letak lalu mencetak tata letak lain. */
+async function isiPratinjauKwitansi(it, set, buatCanvas, boxSel) {
+  const box = $(boxSel || '#kw-prev');
+  if (!box || !it) return;
+  const no = it.no_bkm || it.no_bkk || '';
+  try {
+    const cv = await buatCanvas();
+    if (!box.isConnected) return;
+    const img = document.createElement('img');
+    img.alt = 'Kwitansi ' + no;
+    img.src = cv.toDataURL('image/png');
+    box.innerHTML = '';
+    box.appendChild(img);
+  } catch (e) {
+    if (box.isConnected) box.innerHTML = `<p class="muted">Gagal membuat pratinjau: ${esc(e.message)}</p>`;
+  }
+}
 
 async function pageKwitansi() {
   const f = STATE.kwitansi = Object.assign({ q: '', dari: '', sampai: '', pilih: '', lihat: false }, STATE.kwitansi);
@@ -10202,7 +10246,7 @@ async function pageKwitansi() {
             <button class="btn-icon" id="k-riwayat" title="Riwayat kirim WhatsApp">🕓</button>
           </div>
         </div>
-        ${it ? (f.lihat ? `<div class="card-pad"><div class="kw-prev">${kwReceiptHTML(it, set)}</div></div>` : '')
+        ${it ? (f.lihat ? `<div class="card-pad"><div class="kw-prev" id="kw-prev"><p class="muted">Membuat pratinjau…</p></div></div>` : '')
             : `<div class="card-pad">${kwReceiptHTML(null, set)}</div>`}
       </div>
     </div>
@@ -10262,6 +10306,7 @@ async function pageKwitansi() {
   /* --- lihat / sembunyikan pratinjau --- */
   const btnLihat = $('#k-lihat');
   if (btnLihat && it) btnLihat.onclick = () => { f.lihat = !f.lihat; pageKwitansi(); };
+  if (it && f.lihat) isiPratinjauKwitansi(it, set, () => kwitansiCanvas(it, set));
 
   /* --- simpan PNG --- */
   const btnPng = $('#k-png');
