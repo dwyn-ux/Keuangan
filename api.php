@@ -56,6 +56,7 @@ function versi_kode(): string {
     /* file yang membentuk tampilan & API — daftarkan juga bila menambah file kode baru
        (folder data/ TIDAK ikut: mengubah data lewat aplikasi bukan "pembaruan kode") */
     $berkas = ['index.html', 'api.php', 'db.php', 'pdf.php', 'slip.html', 'gdrive.php',
+               'manifest.json', 'sw.js',
                'assets/style.css', 'assets/app.js', 'assets/charts.js', 'assets/qrcode.min.js'];
     $h = '';
     foreach ($berkas as $f) {

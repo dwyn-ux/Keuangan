@@ -20,6 +20,18 @@ AddDefaultCharset UTF-8
 
 DirectoryIndex index.html
 
+# PWA — manifest beri MIME yang benar; sw.js wajib JS + scope root
+AddType application/manifest+json .webmanifest
+<IfModule mod_headers.c>
+    <FilesMatch "^sw\.js$">
+        Header set Service-Worker-Allowed "/"
+        Header set Cache-Control "no-cache, must-revalidate"
+    </FilesMatch>
+    <FilesMatch "^manifest\.json$">
+        Header set Cache-Control "no-cache, must-revalidate"
+    </FilesMatch>
+</IfModule>
+
 # Aset kode selalu diverifikasi ulang ke server — setelah git pull / upload file
 # baru, tombol "Perbarui" di aplikasi benar-benar memuat index.html, app.js &
 # style.css terbaru (tanpa menunggu cache browser kedaluwarsa).

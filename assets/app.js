@@ -252,6 +252,7 @@ let PROFIL_PUB = null;  // profil pesantren utk layar login (tanpa sesi)
 
 function setAuthView(pesanError) {
   SESI = null;
+  document.body.classList.remove('mode-wali');
   $('#adminApp').hidden = true;
   $('#waliView').hidden = true;
   $('#authView').hidden = false;
@@ -267,6 +268,7 @@ function setAuthView(pesanError) {
 }
 
 function setAdminView() {
+  document.body.classList.remove('mode-wali');
   $('#authView').hidden = true;
   $('#waliView').hidden = true;
   $('#adminApp').hidden = false;
@@ -320,6 +322,7 @@ function setTeksNav(a, teks) {
 }
 
 function setWaliView() {
+  document.body.classList.add('mode-wali');
   $('#authView').hidden = true;
   $('#adminApp').hidden = true;
   $('#waliView').hidden = false;
@@ -433,7 +436,7 @@ const TITLES = {
 function navigate() {
   if (window.__waPoll) { clearInterval(window.__waPoll); window.__waPoll = null; }
   const hash = (location.hash.replace('#/', '') || 'dashboard').split('?')[0];
-  /* portal wali punya rute sendiri (#/wali, #/wali/tagihan, #/wali/mutasi, #/wali/akun) */
+  /* portal wali punya rute sendiri (#/wali, #/wali/tagihan, #/wali/mutasi, #/wali/riwayat, #/wali/akun) */
   if (SESI && SESI.peran === 'wali') { waliNavigate(hash); return; }
   if (!SESI) { setAuthView(); return; }
   let page = ROUTES[hash] ? hash : 'dashboard';
@@ -11579,6 +11582,16 @@ async function waliBeranda() {
   const rowsBulan = (tb.rows || []).slice(0, 4).map(r => waliBarisTagihan(r)).join('')
     || `<p class="muted" style="font-size:13px;margin:0">Tidak ada tagihan pada bulan ini.</p>`;
   const rowsTunggak = (tg.rows || []).slice(0, 3).map(r => waliBarisTagihan(r, true)).join('');
+  const menuCepat = [
+    { ico: '🧾', judul: 'Biaya Tagihan', sub: 'Tagihan & tunggakan', href: '#/wali/tagihan' },
+    { ico: '🪙', judul: 'Mutasi Uang Saku', sub: 'Masuk & keluar', akun: 'uang-saku' },
+    { ico: '🏦', judul: 'Mutasi Tabungan', sub: 'Setoran & penarikan', akun: 'tabungan' },
+    { ico: '📄', judul: 'Mutasi Tagihan Lain', sub: 'Penerimaan & kembali', akun: 'tagihan-lain' },
+    { ico: '📜', judul: 'Riwayat Pembayaran', sub: 'Semua pembayaran', href: '#/wali/riwayat' }
+  ].map(m => m.href
+    ? `<a class="wali-menu-item" href="${m.href}"><span class="wali-menu-ico">${m.ico}</span><strong>${m.judul}</strong><span>${m.sub}</span></a>`
+    : `<button class="wali-menu-item" type="button" data-akun-menu="${m.akun}"><span class="wali-menu-ico">${m.ico}</span><strong>${m.judul}</strong><span>${m.sub}</span></button>`
+  ).join('');
 
   c.innerHTML = `
     <div class="wali-hero">
@@ -11589,6 +11602,8 @@ async function waliBeranda() {
       </div>
       <span class="badge ${s.status === 'aktif' ? 'aktif' : 'cuti'}">${esc(s.status || '-')}</span>
     </div>
+
+    <div class="wali-menu">${menuCepat}</div>
 
     <div class="wali-saldo-grid">${kartuSaldo}</div>
 
@@ -11627,6 +11642,7 @@ async function waliBeranda() {
   `;
   waliPasangSandi();
   $$('.wali-saldo', c).forEach(b => b.onclick = () => { WALI_STATE.akun = b.dataset.akun; location.hash = '#/wali/mutasi'; });
+  $$('[data-akun-menu]', c).forEach(b => b.onclick = () => { WALI_STATE.akun = b.dataset.akunMenu; location.hash = '#/wali/mutasi'; });
   $$('[data-tag]', c).forEach(el => el.onclick = () => waliRiwayat(d.tunggakan.rows.find(r => r.id === el.dataset.tag)));
 }
 
@@ -11694,6 +11710,51 @@ function waliRiwayat(r) {
         </div>`).join('') : '<p class="muted" style="font-size:13px">Belum ada pembayaran.</p>'}
     </div>`;
   openModal('Riwayat Tagihan', body, `<button class="btn" onclick="closeModal()">Tutup</button>`, 480);
+}
+
+/* ---------------- Riwayat Pembayaran (semua tagihan) ---------------- */
+async function waliRiwayatHalaman() {
+  waliMuat();
+  let d;
+  try { d = await waliAmbil('tagihan', {}); } catch (e) { return waliGagal(e); }
+  const c = $('#waliContent');
+  const semua = [];
+  (d.list || []).forEach(r => {
+    (r.riwayat || []).forEach(p => semua.push(Object.assign({}, p, {
+      tagihan_id: r.id, label: r.label, periode: r.periode,
+      status: r.status, nominal: r.nominal, dibayar: r.dibayar, sisa: r.sisa, jenis: r.jenis
+    })));
+  });
+  semua.sort((a, b) => String(b.tanggal || '').localeCompare(String(a.tanggal || '')));
+  const totalBayar = semua.reduce((s, x) => s + (x.jumlah || 0), 0);
+  const rows = semua.slice(0, 200).map((p, i) => `
+    <div class="wali-row klik" data-riw="${i}">
+      <div class="wali-row-utama">
+        <strong>${esc(p.label)}</strong>
+        <span class="muted">${tglLabel(p.tanggal)}${p.periode ? ' · ' + esc(p.periode) : ''}${p.metode ? ' · ' + esc(p.metode) : ''}</span>
+      </div>
+      <div class="wali-row-kanan">
+        <strong class="hijau">${fmt(p.jumlah || 0)}</strong>
+        <span class="muted">${esc(p.keterangan || '')}</span>
+      </div>
+    </div>`).join('')
+    || `<div class="empty"><div class="empty-ico">📜</div><p>Belum ada riwayat pembayaran.</p></div>`;
+
+  c.innerHTML = `
+    <div class="wali-total">
+      <div><span>Total Pembayaran</span><strong class="hijau">${fmt(totalBayar)}</strong></div>
+      <div><span>Jumlah Transaksi</span><strong>${semua.length}</strong></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><div><h3>📜 Riwayat Pembayaran</h3>
+        <span class="muted">${semua.length} pembayaran${semua.length > 200 ? ' · menampilkan 200 terbaru' : ''}</span></div></div>
+      <div class="card-pad"><div class="wali-rows">${rows}</div></div>
+    </div>`;
+  $$('[data-riw]', c).forEach(el => el.onclick = () => {
+    const p = semua[+el.dataset.riw];
+    const r = (d.list || []).find(x => x.id === p.tagihan_id);
+    waliRiwayat(r);
+  });
 }
 
 /* ---------------- Mutasi uang saku / tabungan / tagihan lain ---------------- */
@@ -11806,6 +11867,14 @@ function waliAkun() {
       ${s ? `<span class="wali-profil-santri">${esc(s.nama)} · ${esc(s.kelas || '')}</span>` : ''}
     </div></div>
 
+    <div class="card" id="pwaInstallCard" hidden>
+      <div class="card-head"><h3>📲 Instal Aplikasi</h3></div>
+      <div class="card-pad">
+        <p class="muted" style="font-size:12.5px;margin:0 0 10px">Pasang aplikasi di layar utama HP — buka lebih cepat seperti aplikasi biasa, tanpa buka browser.</p>
+        <button class="btn btn-primary btn-block" id="pwaInstallBtn">📲 Instal ke HP</button>
+      </div>
+    </div>
+
     ${waliKartuSandi()}
 
     <div class="card card-pad wali-keluar">
@@ -11815,6 +11884,7 @@ function waliAkun() {
     </div>
   `;
   waliPasangSandi();
+  pwaPasangTombol();
   $('#ak-keluar').onclick = () => logout();
 }
 
@@ -11822,6 +11892,7 @@ const WALI_ROUTES = {
   'wali': waliBeranda,
   'wali/tagihan': waliTagihan,
   'wali/mutasi': waliMutasi,
+  'wali/riwayat': waliRiwayatHalaman,
   'wali/akun': waliAkun
 };
 
@@ -11951,6 +12022,75 @@ setInterval(segarkanAcuan, 60000);
 const aktifkanTab = () => { cekVersiKode(); segarkanAcuan(); if (UPDATE_TAMPIL) autoUpdateCek(); };
 window.addEventListener('focus', aktifkanTab);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) aktifkanTab(); });
+
+/* =========================================================
+   PWA — service worker + tombol "Instal ke HP"
+   ========================================================= */
+let PWA_DEFERRED = null;   /* event beforeinstallprompt yang ditahan */
+let PWA_INSTALLED = false; /* sudah standalone / sudah dipasang */
+
+function pwaSudahInstal() {
+  return PWA_INSTALLED
+    || window.matchMedia('(display-mode: standalone)').matches
+    || window.navigator.standalone === true;
+}
+
+function pwaPasangTombol() {
+  const kartu = $('#pwaInstallCard');
+  if (!kartu) return;
+  /* sembunyikan bila sudah terpasang / prompt tidak tersedia (mis. iOS Safari
+     yang tidak memancarkan beforeinstallprompt — tombol tetap ditampilkan
+     dengan panduan singkat bila belum standalone) */
+  if (pwaSudahInstal()) { kartu.hidden = true; return; }
+  kartu.hidden = false;
+  const btn = $('#pwaInstallBtn');
+  if (!btn) return;
+  if (PWA_DEFERRED) {
+    btn.textContent = '📲 Instal ke HP';
+    btn.disabled = false;
+    btn.onclick = async () => {
+      const evt = PWA_DEFERRED;
+      PWA_DEFERRED = null;
+      try { await evt.prompt(); const res = await evt.userChoice; if (res && res.outcome === 'accepted') PWA_INSTALLED = true; } catch (e) {}
+      pwaPasangTombol();
+    };
+  } else {
+    /* tanpa prompt (iOS / sudah pernah ditolak): tampilkan panduan manual */
+    btn.textContent = 'Cara memasang: menu ⋮ browser → "Tambahkan ke layar utama"';
+    btn.disabled = true;
+    btn.onclick = null;
+  }
+}
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  PWA_DEFERRED = e;
+  pwaPasangTombol();
+});
+window.addEventListener('appinstalled', () => {
+  PWA_INSTALLED = true;
+  PWA_DEFERRED = null;
+  pwaPasangTombol();
+  toast('Aplikasi berhasil dipasang di HP');
+});
+
+/* registrasi service worker — hanya http(s) asli (bukan file://) */
+if ('serviceWorker' in navigator
+    && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').then((reg) => {
+      /* saat ada versi baru dari server, langsung ambil (bukan tunggu tutup tab) */
+      reg.addEventListener('updatefound', () => {
+        const sw = reg.installing;
+        if (sw) sw.addEventListener('statechange', () => {
+          if (sw.state === 'installed' && navigator.serviceWorker.controller) {
+            /* biarkan banner versi_kode yang mengurus reload */
+          }
+        });
+      });
+    }).catch(() => {});
+  });
+}
 
 /* =========================================================
    INIT

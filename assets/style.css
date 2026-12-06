@@ -1727,44 +1727,72 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
 .update-banner .btn-primary:disabled { background: #1a5c46; color: #b9d9cd; }
 
 /* =========================================================
-   PORTAL WALI SANTRI
+   PORTAL WALI SANTRI — tema biru putih (di-scope ke .wali /
+   body.mode-wali; admin tetap dark gold dari :root)
    ========================================================= */
+.wali, body.mode-wali {
+  min-height: var(--vh);
+  /* palet biru-putih menimpa :root di dalam portal wali */
+  --bg: #f2f7ff;
+  --surface: #ffffff;
+  --surface-2: #f7faff;
+  --surface-3: #e8f0fd;
+  --border: #d3e2f5;
+  --text: #0f2440;
+  --muted: #5b7290;
+  --gold: #1565c0;
+  --gold-soft: #1976d2;
+  --green-900: #0d47a1;
+  --green-800: #12539f;
+  --green-700: #1565c0;
+  --green-600: #1976d2;
+  --green-500: #2196f3;
+  --green-100: #e3f0fd;
+  --green-50: #eef6ff;
+  --red: #dc2626;
+  --red-soft: #fee2e2;
+  --blue: #0d47a1;
+  --glow: rgba(21, 101, 192, .3);
+  --shadow: 0 1px 3px rgba(15, 36, 64, .08), 0 1px 2px rgba(15, 36, 64, .06);
+  --shadow-lg: 0 10px 28px rgba(15, 36, 64, .14);
+  background: var(--bg); color: var(--text);
+}
 .wali {
-  min-height: var(--vh); display: flex; flex-direction: column;
-  background: var(--bg); padding-bottom: 74px;
+  display: flex; flex-direction: column;
+  padding-bottom: 74px;
 }
 .wali-top {
   position: sticky; top: 0; z-index: 30;
   display: flex; align-items: center; gap: 12px; padding: 12px 14px;
-  background: linear-gradient(135deg, var(--green-900), #7a5a0e);
-  color: #fff; box-shadow: var(--shadow);
+  background: linear-gradient(135deg, #0d47a1, #1976d2);
+  color: #fff; box-shadow: 0 2px 10px rgba(13, 71, 161, .35);
 }
 .wali-brand { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
 .wali-logo {
   width: 38px; height: 38px; border-radius: 11px; flex-shrink: 0;
-  background: linear-gradient(135deg, var(--gold), #b8860b); color: #1a1200;
+  background: linear-gradient(135deg, #42a5f5, #1565c0); color: #fff;
   display: grid; place-items: center; font-weight: 800; font-size: 14px;
   overflow: hidden;
 }
 .wali-logo img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
 .wali-brand-t { display: flex; flex-direction: column; min-width: 0; }
 .wali-brand-t strong { font-size: 14px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wali-brand-t span { font-size: 11.5px; color: var(--gold-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wali-brand-t span { font-size: 11.5px; color: #bbdefb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wali-top .btn-icon { color: #fff; }
 .wali-top .btn-icon:hover { background: rgba(255,255,255,.16); color: #fff; }
 .wali-body { flex: 1; padding: 16px 14px 26px; max-width: 640px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 .wali-body .card { margin-top: 0; }
 .wali-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
-  display: grid; grid-template-columns: repeat(4, 1fr);
-  background: rgba(26, 22, 16, .97); backdrop-filter: blur(8px);
+  display: grid; grid-template-columns: repeat(5, 1fr);
+  background: rgba(255, 255, 255, .97); backdrop-filter: blur(8px);
   border-top: 1px solid var(--border); padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
-  box-shadow: 0 -4px 16px rgba(0, 0, 0, .45);
+  box-shadow: 0 -4px 16px rgba(15, 36, 64, .12);
 }
 .wali-nav a {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   padding: 6px 2px; border-radius: 10px; text-decoration: none;
-  color: var(--muted); font-size: 11px; font-weight: 600;
+  color: var(--muted); font-size: 10.5px; font-weight: 600;
 }
 .wali-nav a .wali-ico { font-size: 19px; line-height: 1; filter: grayscale(.35); opacity: .8; }
 .wali-nav a.active { color: var(--gold); background: var(--green-100); }
@@ -1772,14 +1800,14 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
 
 .wali-hero {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  background: linear-gradient(135deg, var(--gold), var(--green-700));
-  color: #1a1200; border-radius: var(--radius); padding: 16px 18px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
+  background: linear-gradient(135deg, #1976d2, #0d47a1);
+  color: #fff; border-radius: var(--radius); padding: 16px 18px;
+  box-shadow: 0 6px 18px rgba(13, 71, 161, .3);
 }
 .wali-hero-label { display: block; font-size: 11.5px; opacity: .85; letter-spacing: .4px; }
 .wali-hero strong { display: block; font-size: 18px; line-height: 1.3; }
 .wali-hero-sub { display: block; font-size: 12px; opacity: .9; margin-top: 2px; }
-.wali-hero .badge { background: rgba(0,0,0,.22); color: #1a1200; flex-shrink: 0; }
+.wali-hero .badge { background: rgba(255,255,255,.22); color: #fff; flex-shrink: 0; }
 
 .wali-saldo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .wali-saldo {
@@ -1822,6 +1850,8 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
 .wali-row-kanan .muted { font-size: 11.5px; }
 .merah { color: var(--red); }
 .hijau { color: var(--gold); }
+.wali .merah { color: var(--red); }
+.wali .hijau { color: #0f7b3f; }
 
 .wali-filter { display: flex; flex-direction: column; gap: 7px; }
 .wali-filter-label { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin-top: 4px; }
@@ -1831,24 +1861,78 @@ tbody tr:hover td.rc-belum { background: #5c2626; }
   border-radius: 999px; padding: 6px 13px; font-size: 12.5px; font-weight: 600; cursor: pointer;
 }
 .chip:hover { border-color: var(--green-500); }
-.chip.aktif { background: var(--gold); border-color: var(--gold); color: #1a1200; }
+.chip.aktif { background: var(--gold); border-color: var(--gold); color: #fff; }
 .wali-tanggal { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .wali-tanggal input {
   border: 1px solid var(--border); border-radius: 9px; padding: 7px 9px;
-  background: var(--surface); font-size: 13px;
+  background: var(--surface); font-size: 13px; color: var(--text);
 }
 
 .wali-profil { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
 .wali-avatar {
   width: 62px; height: 62px; border-radius: 50%; display: grid; place-items: center;
-  background: linear-gradient(135deg, var(--green-500), var(--green-700));
-  color: #1a1200; font-size: 26px; font-weight: 800; margin-bottom: 6px;
+  background: linear-gradient(135deg, #42a5f5, #1565c0);
+  color: #fff; font-size: 26px; font-weight: 800; margin-bottom: 6px;
 }
 .wali-profil strong { font-size: 16px; }
 .wali-profil-santri { font-size: 12.5px; color: var(--gold); font-weight: 600; margin-top: 4px; }
 .wali-keluar { text-align: center; }
 .wali-footer { font-size: 11.5px; text-align: center; margin-top: 4px; }
 .wali-riwayat h4 { margin: 0; }
+
+/* kartu/badge/btn di dalam portal wali ikut biru-putih */
+.wali .card {
+  background: linear-gradient(180deg, rgba(21, 101, 192, .05), transparent 96px), var(--surface);
+}
+.wali .card-head h3::before { background: linear-gradient(180deg, #64b5f6, #1565c0); box-shadow: none; }
+.wali .badge.lunas, .wali .badge.aktif, .wali .badge.masuk { background: var(--green-100); color: var(--green-700); }
+.wali .badge.sebagian { background: #fff4d6; color: #8a6116; }
+.wali .badge.belum, .wali .badge.keluar { background: var(--red-soft); color: #b91c1c; }
+.wali .badge.cuti { background: var(--surface-3); color: var(--muted); }
+.wali .btn-primary {
+  background: linear-gradient(135deg, #1976d2, #1565c0 52%, #0d47a1);
+  border-color: #0d47a1; color: #fff;
+  box-shadow: 0 0 0 1px rgba(21, 101, 192, .25), 0 4px 18px rgba(21, 101, 192, .3);
+}
+.wali .btn-primary:hover { filter: brightness(1.08); }
+.wali .btn { background: var(--surface); color: var(--text); border-color: var(--border); }
+.wali .btn-danger { color: var(--red); border-color: #f0b4b4; }
+.wali .btn-icon { background: var(--surface-3); color: var(--gold); border: none; }
+.wali .field input:focus, .wali .field select:focus, .wali .field textarea:focus {
+  border-color: var(--gold); box-shadow: 0 0 0 3px var(--glow); outline: none;
+}
+.wali .progress > span { background: linear-gradient(90deg, #42a5f5, #1565c0); }
+.wali .empty { color: var(--muted); }
+.wali .muted { color: var(--muted); }
+.wali .hint { color: var(--muted); }
+
+/* ikon menu cepat di Beranda wali */
+.wali-menu { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+@media (max-width: 360px) { .wali-menu { grid-template-columns: repeat(2, 1fr); } }
+.wali-menu-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+  padding: 14px 8px; border-radius: 14px; text-decoration: none; text-align: center;
+  background: var(--surface); border: 1px solid var(--border); color: var(--text);
+  box-shadow: var(--shadow); cursor: pointer;
+  transition: transform .15s, box-shadow .15s, border-color .15s;
+}
+.wali-menu-item:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); border-color: var(--green-500); }
+.wali-menu-item:active { transform: scale(.97); }
+.wali-menu-ico {
+  width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center;
+  font-size: 21px; line-height: 1;
+  background: linear-gradient(135deg, #e3f0fd, #c9e2fb);
+  box-shadow: inset 0 0 0 1px rgba(21, 101, 192, .15);
+}
+.wali-menu-item strong { font-size: 11.5px; font-weight: 700; line-height: 1.3; }
+.wali-menu-item span { font-size: 10px; color: var(--muted); }
+
+/* modal/toast saat mode wali (di luar container .wali) */
+body.mode-wali .modal { background: var(--surface); color: var(--text); border-color: var(--border); }
+body.mode-wali .modal-head { border-bottom-color: var(--border); }
+body.mode-wali .modal-foot { border-top-color: var(--border); }
+body.mode-wali .toast { background: var(--green-700); color: #fff; }
+body.mode-wali .toast.error { background: var(--red); color: #fff; }
 
 /* =========================================================
    KARTU AKUN LOGIN (halaman Pengaturan)
