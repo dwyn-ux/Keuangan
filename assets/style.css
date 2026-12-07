@@ -698,6 +698,9 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 
 .badge.cash { background: var(--green-100); color: var(--gold-soft); }
 .badge.bank { background: #0d47a1; color: #0d47a1; }
+.badge.bank-bri, .badge.bank-bsi, .badge.bank-bpd { background: #fff; border: 1px solid var(--border); }
+.badge.bank-bsi { color: #0f7b3f; }
+.badge.bank-bpd { color: #dc2626; }
 
 /* ---------------- KWITANSI ---------------- */
 .kw-grid { grid-template-columns: .9fr 1.1fr; align-items: start; }

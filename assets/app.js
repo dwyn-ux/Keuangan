@@ -1256,7 +1256,7 @@ async function pageJurnal() {
   const per = { Cas: 0, BRI: 0, BSI: 0, BPD: 0 };
   list.forEach(j => { per[j.jenis_transaksi] = (per[j.jenis_transaksi] || 0) + (Number(j.nominal) || 0); });
   const total = list.reduce((a, j) => a + (Number(j.nominal) || 0), 0);
-  const badgeJenis = (v) => `<span class="badge ${v === 'Cas' ? 'cash' : 'bank'}">${esc(v)}</span>`;
+  const badgeJenis = (v) => `<span class="badge ${v === 'Cas' ? 'cash' : 'bank'}${['BRI', 'BSI', 'BPD'].includes(v) ? ' bank-' + String(v).toLowerCase() : ''}">${esc(v)}</span>`;
   const noVch = masuk ? (next.no_bkm || '') : (next.no_bkk || '');
 
   cariSebelum('j-q');
@@ -2471,7 +2471,7 @@ async function pageMutasi(kode) {
   const list = Array.isArray(data.list) ? data.list : [];
   const rekap = Array.isArray(data.per_santri) ? data.per_santri : [];
   const pembList = Array.isArray(pemb.list) ? pemb.list : [];
-  const badgeJenis = (v) => `<span class="badge ${v === 'Cas' ? 'cash' : 'bank'}">${esc(v)}</span>`;
+  const badgeJenis = (v) => `<span class="badge ${v === 'Cas' ? 'cash' : 'bank'}${['BRI', 'BSI', 'BPD'].includes(v) ? ' bank-' + String(v).toLowerCase() : ''}">${esc(v)}</span>`;
   const periodeTxt = (f.dari || f.sampai)
     ? `${f.dari ? tglLabel(f.dari) : 'Awal'} s/d ${f.sampai ? tglLabel(f.sampai) : 'Sekarang'}`
     : 'Seluruh periode';
@@ -2877,7 +2877,7 @@ async function pageSaldoAkun() {
           <tr>
             <td class="num muted">${i + 1}</td>
             <td class="nowrap">${tglLabel(r.tanggal)}</td>
-            <td><span class="badge bank">${esc(r.bank)}</span></td>
+            <td><span class="badge bank${['BRI', 'BSI', 'BPD'].includes(r.bank) ? ' bank-' + String(r.bank).toLowerCase() : ''}">${esc(r.bank)}</span></td>
             <td>${esc(r.keterangan || '-')}</td>
             <td class="num neg">${fmt(r.nominal)}</td>
             <td class="actions"><button class="btn btn-sm btn-danger" data-ttdel="${r.id}" title="Batalkan tarik tunai">Hapus</button></td>
@@ -3201,7 +3201,7 @@ async function pageKaskusKeluar() {
         <td><span class="badge cash">${esc(sumberLbl)}</span></td>
         <td>${esc(j.akun || '')}</td>
         <td>${ket || '<span class="muted">—</span>'}</td>
-        <td><span class="badge ${j.jenis_transaksi === 'Cas' ? 'cash' : 'bank'}">${esc(j.jenis_transaksi || '')}</span></td>
+        <td><span class="badge ${j.jenis_transaksi === 'Cas' ? 'cash' : 'bank'}${['BRI', 'BSI', 'BPD'].includes(j.jenis_transaksi) ? ' bank-' + String(j.jenis_transaksi).toLowerCase() : ''}">${esc(j.jenis_transaksi || '')}</span></td>
         <td class="num neg">${fmt(j.nominal)}</td>
         <td class="actions"><button class="btn btn-sm btn-danger" data-kkdel="${esc(j.id)}" data-kktipe="${esc(j.tipe || '')}">Hapus</button></td>
       </tr>`;
