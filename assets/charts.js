@@ -39,9 +39,9 @@
     const steps = 4;
     ctx.font = '10px sans-serif'; ctx.textBaseline = 'middle';
     const gridGrad = ctx.createLinearGradient(padL, 0, w - padR, 0);
-    gridGrad.addColorStop(0, 'rgba(232,185,58,.04)');
-    gridGrad.addColorStop(0.5, 'rgba(232,185,58,.22)');
-    gridGrad.addColorStop(1, 'rgba(232,185,58,.04)');
+    gridGrad.addColorStop(0, 'rgba(21,101,192,.04)');
+    gridGrad.addColorStop(0.5, 'rgba(21,101,192,.22)');
+    gridGrad.addColorStop(1, 'rgba(21,101,192,.04)');
     for (let i = 0; i <= steps; i++) {
       const y = padT + ch - (ch * i / steps);
       ctx.save();
@@ -49,14 +49,14 @@
       ctx.strokeStyle = gridGrad; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
       ctx.restore();
-      ctx.fillStyle = '#a89a79'; ctx.textAlign = 'right';
+      ctx.fillStyle = '#5b7290'; ctx.textAlign = 'right';
       ctx.fillText(rupiahShort(maxVal * i / steps), padL - 7, y);
     }
 
     /* sumbu dasar bercahaya */
     ctx.save();
-    ctx.shadowColor = 'rgba(232,185,58,.6)'; ctx.shadowBlur = 8;
-    ctx.strokeStyle = 'rgba(232,185,58,.75)'; ctx.lineWidth = 1.5;
+    ctx.shadowColor = 'rgba(21,101,192,.6)'; ctx.shadowBlur = 8;
+    ctx.strokeStyle = 'rgba(21,101,192,.75)'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(padL, padT + ch); ctx.lineTo(w - padR, padT + ch); ctx.stroke();
     ctx.restore();
 
@@ -79,12 +79,12 @@
         ctx.fill();
         ctx.restore();
         if (bh > 5) {                     /* tutup batang: kilau di ujung atas */
-          ctx.fillStyle = 'rgba(255,255,255,.4)';
+          ctx.fillStyle = 'rgba(255,255,255,.55)';
           roundRect(ctx, x + 1, y + 1, Math.max(2, barW - 4), Math.min(3, bh - 2), 2);
           ctx.fill();
         }
       });
-      ctx.fillStyle = '#a89a79'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#5b7290'; ctx.textAlign = 'center';
       ctx.fillText(lab, padL + i * groupW + groupW / 2, h - 12);
     });
   }
@@ -118,7 +118,7 @@
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       ctx.lineTo(cx + Math.cos(start) * rOuter, cy + Math.sin(start) * rOuter);
-      ctx.strokeStyle = '#1a1610'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
       start += ang;
     });
 
@@ -128,16 +128,16 @@
 
     /* cincin HUD bercahaya di luar & dalam donat */
     ctx.save();
-    ctx.shadowColor = 'rgba(232,185,58,.6)'; ctx.shadowBlur = 14;
-    ctx.strokeStyle = 'rgba(232,185,58,.6)'; ctx.lineWidth = 2;
+    ctx.shadowColor = 'rgba(21,101,192,.6)'; ctx.shadowBlur = 14;
+    ctx.strokeStyle = 'rgba(21,101,192,.6)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(cx, cy, rOuter + 2, 0, Math.PI * 2); ctx.stroke();
     ctx.restore();
-    ctx.strokeStyle = 'rgba(232,185,58,.4)'; ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(21,101,192,.4)'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(cx, cy, rInner, 0, Math.PI * 2); ctx.stroke();
 
-    ctx.fillStyle = '#f2ead7'; ctx.font = '700 15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#0f2440'; ctx.font = '700 15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(rupiahShort(total), cx, cy - 8);
-    ctx.fillStyle = '#a89a79'; ctx.font = '10px sans-serif';
+    ctx.fillStyle = '#5b7290'; ctx.font = '10px sans-serif';
     ctx.fillText(opts.centerLabel || 'Total', cx, cy + 10);
   }
 

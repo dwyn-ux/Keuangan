@@ -6375,7 +6375,7 @@ async function pageGaji() {
       <p>${esc(b.akun)} ← ${esc(b.sumber_dana)} · ${esc(b.jenis_transaksi)} · ${b.jumlah} orang · <strong>${fmt(b.total)}</strong></p>
     </div>
 
-    ${draf ? `<div class="card no-print" style="border-color:#8a6a12;background:#2e2410">
+    ${draf ? `<div class="card no-print" style="border-color:#1976d2;background:#e3f0fd">
       <div class="card-pad flex" style="gap:10px;align-items:center;flex-wrap:wrap">
         <span class="badge bank">📝 DRAF</span>
         <span>Belum ada <strong>No. BKK</strong> &amp; <strong>jurnal kas</strong> — slip boleh dicetak/dikirim dulu, klik <strong>✔ Bayar Sekarang</strong> saat siap menerbitkan.</span>
@@ -8737,7 +8737,7 @@ body > *:last-child { page-break-after: auto !important; break-after: auto !impo
 .kop-gen-logo { width:28mm; flex:none; display:flex; align-items:center; justify-content:center; }
 .kop-gen-logo img { width:100%; height:auto; display:block; }
 .kop-gen-logo .kop-gen-putri { width:24mm; height:24mm; border-radius:50%; overflow:hidden;
-  display:flex; align-items:center; justify-content:center; background:#e8c65a; color:#1a1200;
+  display:flex; align-items:center; justify-content:center; background:#1565c0; color:#fff;
   font-weight:700; font-size:26px; font-family:'Segoe UI',Arial,sans-serif; }
 .kop-gen-spasi { width:28mm; flex:none; }
 .kop-gen-txt { flex:1; min-width:0; }
@@ -9798,7 +9798,7 @@ async function domJPG(elId, label, bg) {
     for (const p of rs) { if (p.startsWith('--')) vars += p + ':' + rs.getPropertyValue(p).trim() + ';'; }
   } catch (e) {}
   const wrapStyle = vars
-    + 'box-sizing:border-box;margin:0;padding:0;background:' + (bg || '#fff') + ';color:#16130d'
+    + 'box-sizing:border-box;margin:0;padding:0;background:' + (bg || '#fff') + ';color:#0f2440'
     + ';font-family:' + sb.fontFamily + ';font-size:' + sb.fontSize + ';line-height:' + sb.lineHeight + ';';
 
   /* ukur tinggi clone pada container offscreen (lebar eksplisit) */
@@ -9940,9 +9940,9 @@ async function kwitansiBkkCanvas(j, set) {
     muatImg(set.logo), muatImg(set.ttd_bendahara), muatImg(set.ttd_mudir), muatImg(set.cap), muatImg(sisi), muatImg(ttdP)
   ]);
 
-  const HIJAU = '#e8b93a', HIJAU2 = '#6b5009', HL = '#f3e7c8';
-  const TEKS = '#16130d', TEKS2 = '#5a5240', GARIS = '#d8c9a0';
-  const DARK = '#1a1200', KERTAS = '#ffffff', EMAS_T = '#6b5009';
+  const HIJAU = '#1565c0', HIJAU2 = '#0d47a1', HL = '#e3f0fd';
+  const TEKS = '#0f2440', TEKS2 = '#5b7290', GARIS = '#d3e2f5';
+  const DARK = '#ffffff', KERTAS = '#ffffff', EMAS_T = '#0d47a1';
   const S = 2;
   const M = 20;
   const SIDE = imSisi ? 240 : 0;
@@ -10015,11 +10015,11 @@ async function kwitansiBkkCanvas(j, set) {
     g.drawImage(imLogo, 16, 17, 44, 44);
   } else {
     kotak(16, 17, 44, 44, '#ffffff');
-    txt((set.logo_teks || 'PP').toUpperCase().slice(0, 3), 38, 39, { bold: true, size: 15, align: 'center', base: 'middle', color: '#6b5009' });
+    txt((set.logo_teks || 'PP').toUpperCase().slice(0, 3), 38, 39, { bold: true, size: 15, align: 'center', base: 'middle', color: '#0d47a1' });
   }
   txt(set.nama_pesantren || '-', CW / 2 + 30, 32, { bold: true, size: 17, align: 'center', color: DARK });
-  txt('LEMBAGA SOSIAL, PENDIDIKAN, DAN DAKWAH', CW / 2 + 30, 50, { size: 12, align: 'center', color: '#4a3a08' });
-  txt(set.alamat || '-', CW / 2 + 30, 66, { size: 12, align: 'center', color: '#4a3a08' });
+  txt('LEMBAGA SOSIAL, PENDIDIKAN, DAN DAKWAH', CW / 2 + 30, 50, { size: 12, align: 'center', color: '#e3f0fd' });
+  txt(set.alamat || '-', CW / 2 + 30, 66, { size: 12, align: 'center', color: '#e3f0fd' });
   kotak(0, 75, CW, 3, HIJAU2);            /* aksen tipis di bawah kop */
 
   if (SIDE) {
@@ -11967,8 +11967,8 @@ function perbaruiHalaman() {
 function autoUpdateCek() {
   if (!UPDATE_TAMPIL || UPDATE_DITOLAK) return;
   if (Date.now() - WAKTU_UPDATE < 30000) return;            /* beri waktu membaca banner */
-  const b = $('#updateBanner'), admin = $('#adminApp');
-  if (!b || b.hidden || !admin || admin.hidden) return;     /* hanya saat banner terlihat */
+  const b = $('#updateBanner');
+  if (!b || b.hidden) return;                               /* hanya saat banner terlihat */
   const aman = updateAman();
   teksUpdate(!aman);
   if (aman) perbaruiHalaman();

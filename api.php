@@ -575,6 +575,7 @@ function wa_pesan_akun(string $url, string $user, string $sandi, string $namaSan
         $url,
         '',
         'Setelah masuk, mohon ganti kata sandi Anda melalui menu Akun.',
+        'Agar lebih mudah dibuka dari HP, pasang aplikasinya: buka menu Akun lalu pilih "Instal Aplikasi".',
         'Terima kasih.',
     ]);
 }

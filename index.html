@@ -19,6 +19,13 @@
 </head>
 <body>
 
+<!-- Banner pembaruan kode — level body agar tampil di admin, UPJ, maupun portal wali -->
+<div class="update-banner" id="updateBanner" hidden>
+  <span id="updateBannerTeks">🔄 <strong>Pembaruan tersedia.</strong> Aplikasi di server sudah diperbarui (<code>git pull</code> / upload file) — halaman akan dimuat ulang otomatis, atau klik tombol sekarang.</span>
+  <button class="btn btn-sm btn-primary" id="updateBannerBtn">⟳ Perbarui Sekarang</button>
+  <button class="btn-icon" id="updateBannerX" title="Nanti — jangan muat ulang otomatis">✕</button>
+</div>
+
 <!-- ============ LAYAR LOGIN ============ -->
 <div class="auth" id="authView" hidden>
   <div class="auth-card">
@@ -163,12 +170,6 @@
       <span>🔑 Kata sandi Anda masih <strong>bawaan</strong>. Ganti sekarang agar akun aman.</span>
       <button class="btn btn-sm btn-gold" id="sandiBannerBtn">Ganti Sandi</button>
       <button class="btn-icon" id="sandiBannerX" title="Tutup">✕</button>
-    </div>
-
-    <div class="update-banner" id="updateBanner" hidden>
-      <span id="updateBannerTeks">🔄 <strong>Pembaruan tersedia.</strong> Aplikasi di server sudah diperbarui (<code>git pull</code> / upload file) — halaman akan dimuat ulang otomatis, atau klik tombol sekarang.</span>
-      <button class="btn btn-sm btn-primary" id="updateBannerBtn">⟳ Perbarui Sekarang</button>
-      <button class="btn-icon" id="updateBannerX" title="Nanti — jangan muat ulang otomatis">✕</button>
     </div>
 
     <div class="content" id="content"></div>
