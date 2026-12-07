@@ -11908,6 +11908,11 @@ function waliAkun() {
         <p class="muted" style="font-size:12.5px;margin:0 0 10px">Pasang aplikasi di layar utama HP — buka lebih cepat seperti aplikasi biasa, tanpa buka browser.</p>
         <button class="btn btn-primary btn-block" id="pwaInstallBtn">📲 Instal ke HP</button>
         <p class="muted" id="pwaInstallPanduan" hidden style="font-size:12.5px;margin:0;line-height:1.65"></p>
+        <p class="muted" style="font-size:12px;margin:10px 0 0;line-height:1.65;border-top:1px dashed var(--border);padding-top:8px">
+          <strong style="color:var(--text)">⚠️ Bila terjadi error:</strong><br>
+          1. Klik titik 3 di pojok kanan atas → <strong>Hapus data penjelajah</strong>, lalu klik link kembali untuk masuk.<br>
+          2. Jika sudah terinstal di HP lalu error, <strong>hapus instalasi</strong> lalu instal ulang.
+        </p>
       </div>
     </div>
 

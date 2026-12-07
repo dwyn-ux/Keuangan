@@ -1780,12 +1780,14 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 .wali-brand-t span { font-size: 11.5px; color: #bbdefb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wali-top .btn-icon { color: #fff; }
 .wali-top .btn-icon:hover { background: rgba(255,255,255,.16); color: #fff; }
-/* pemilih tahun informasi keuangan wali — putih transparan di atas header biru */
+/* pemilih tahun informasi keuangan wali — latar SOLID putih + teks biru tua:
+   di HP asli Chrome Android select memakai gaya native (latar terang), jadi
+   teks/panah putih di atas biru akan hilang; putih-solid terlihat di semua perangkat */
 .wali-tahun {
-  flex-shrink: 0; max-width: 96px; padding: 6px 7px; border-radius: 9px;
-  border: 1px solid rgba(255,255,255,.4); background: rgba(255,255,255,.15);
-  color: #fff; font-size: 13px; font-weight: 700; cursor: pointer;
-  appearance: auto;
+  flex-shrink: 0; max-width: 104px; padding: 7px 8px; border-radius: 9px;
+  border: 1px solid rgba(255,255,255,.85); background: #fff;
+  color: #0d47a1; font-size: 14px; font-weight: 800; cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0,0,0,.2); appearance: auto;
 }
 .wali-tahun:focus { outline: 2px solid #fff; outline-offset: 1px; }
 .wali-tahun option { color: #1e293b; background: #fff; font-weight: 600; }
