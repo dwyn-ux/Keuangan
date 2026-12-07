@@ -429,10 +429,11 @@ $('#sandiBannerBtn').onclick = () => { location.hash = '#/pengaturan'; setTimeou
 $('#sandiBannerX').onclick = () => { $('#sandiBanner').hidden = true; };
 
 /* ---------------- Router ---------------- */
-const ROUTES = { dashboard: () => (peranUpj() ? pageUpjDashboard() : pageDashboard()), jurnal: pageJurnal, iuran: pageIuran, santri: pageSantri, rekap: pageRekap, laporan: pageLaporan, pengaturan: pagePengaturan, kwitansi: pageKwitansi, 'saldo-akun': pageSaldoAkun, 'surat-tagihan': pageSuratTagihan, kepulangan: pageKepulangan, 'mutasi-us': () => pageMutasi('us'), 'mutasi-tab': () => pageMutasi('tab'), 'mutasi-lain': () => pageMutasi('lain'), kreditur: pageKreditur, gaji: pageGaji, 'kaskus-keluar': pageKaskusKeluar, 'rekap-saldo': pageRekapSaldoUpj, 'laporan-cetak': pageLaporanCetak };
+const ROUTES = { dashboard: () => (peranUpj() ? pageUpjDashboard() : pageDashboard()), jurnal: () => { if (STATE.jurnal) STATE.jurnal.entryOnly = false; return pageJurnal(); }, 'entry-jurnal': () => { STATE.jurnal = Object.assign({}, STATE.jurnal, { entryOnly: true }); return pageJurnal(); }, iuran: pageIuran, santri: pageSantri, rekap: pageRekap, laporan: pageLaporan, pengaturan: pagePengaturan, kwitansi: pageKwitansi, 'saldo-akun': pageSaldoAkun, 'surat-tagihan': pageSuratTagihan, kepulangan: pageKepulangan, 'mutasi-us': () => pageMutasi('us'), 'mutasi-tab': () => pageMutasi('tab'), 'mutasi-lain': () => pageMutasi('lain'), kreditur: pageKreditur, gaji: pageGaji, 'kaskus-keluar': pageKaskusKeluar, 'rekap-saldo': pageRekapSaldoUpj, 'laporan-cetak': pageLaporanCetak };
 const TITLES = {
   dashboard: ['Dashboard', 'Ringkasan keuangan pesantren'],
   jurnal: ['Jurnal Kas', 'Entry kas masuk (BKM) — multi tagihan santri & nama manual — serta kas keluar (BKK)'],
+  'entry-jurnal': ['Entry Jurnal', 'Form entry kas masuk (BKM) & kas keluar (BKK) tanpa riwayat — cetak kwitansi terakhir & WA otomatis'],
   iuran: ['Iuran Santri', 'Tagihan, pembayaran & tunggakan — halaman tanpa menu: lewat Generate (Jurnal Kas) atau Lihat Tunggakan (Dashboard)'],
   santri: ['Data Santri', 'Kolom tagihan SPP, Infaq, Laundry & lainnya'],
   rekap: ['Rekap Pembayaran', 'Per santri — hijau = sudah dibayar, merah = tagihan belum bayar (muncul di Jurnal Kas)'],
@@ -440,7 +441,7 @@ const TITLES = {
   'laporan-cetak': ['Cetak Laporan', 'Sebelas jenis laporan keuangan siap cetak — F4, mayoritas landscape (slip & kwitansi 3/halaman potrait), berkop & tanda tangan'],
   'saldo-akun': ['Saldo Akun Pemasukan', 'Saldo bank (BRI/BSI/BPD) & cash, saldo awal kas tunai per bank, tarik tunai, serta saldo awal/masuk/keluar/akhir tiap akun pemasukan'],
   'surat-tagihan': ['Surat Tagihan Santri', 'Surat informasi administrasi keuangan — tagihan belum lunas siap cetak'],
-  kepulangan: ['Kartu Kepulangan', 'Kartu kepulangan santri: status lunas/rencana bayar/angsur & surat kesanggupan — lihat dan unduh kartu'],
+  kepulangan: ['Kartu Kepulangan', 'Kartu kepulangan santri: status lunas/rencana bayar/angsur — lihat dan unduh kartu'],
   pengaturan: ['Pengaturan', 'Profil pesantren, backup & data'],
   kwitansi: ['Kwitansi Penerimaan', 'Pratinjau & cetak kwitansi per nomor BKM — kirim via WhatsApp (antre bot WA)'],
   'mutasi-us': ['Uang Saku', 'Setoran & pembagian uang saku santri — mutasi & rekap saldo per santri'],
@@ -1113,6 +1114,20 @@ async function kirimInfoWaWali(noBkm, namaFallback) {
   } catch (e) { toast('Gagal antre info WA wali: ' + (e && e.message ? e.message : e), 'error'); }
 }
 
+/** Cetak kwitansi penerimaan (BKM) terakhir diinput — tombol di halaman Entry Jurnal */
+async function cetakKwitansiTerakhir() {
+  try {
+    const [r, set] = await Promise.all([
+      API.get('/api/kwitansi?' + new URLSearchParams({ limit: '1' })),
+      API.get('/api/pengaturan')
+    ]);
+    const it = (r.list || [])[0];
+    if (!it) return toast('Belum ada kas masuk (BKM) untuk dicetak', 'error');
+    await cetakKwitansiCanvas(() => kwitansiCanvas(it, set));
+    toast('Mencetak kwitansi ' + it.no_bkm);
+  } catch (e) { toast('Gagal mencetak kwitansi: ' + (e && e.message ? e.message : e), 'error'); }
+}
+
 function jurnalTagihanSelect(s, pilihKey) {
   const sel = $('#j-tagihan'); if (!sel) return;
   if (!s) { sel.innerHTML = '<option value="">— Tanpa tagihan —</option>'; return; }
@@ -1232,10 +1247,12 @@ function modalTandaTangan(onPakai) {
 }
 
 async function pageJurnal() {
-  const f = Object.assign({ dari: '', sampai: '', q: '', jenis_transaksi: 'semua', tanggal: '', arah: 'masuk' }, STATE.jurnal);
+  const f = Object.assign({ dari: '', sampai: '', q: '', jenis_transaksi: 'semua', tanggal: '', arah: 'masuk', entryOnly: false }, STATE.jurnal);
   f.arah = f.arah === 'keluar' ? 'keluar' : 'masuk';
+  f.entryOnly = !!f.entryOnly;
   STATE.jurnal = f;
   const masuk = f.arah === 'masuk';
+  const hanyaEntry = f.entryOnly;   /* menu Entry Jurnal: form + stat saja, tanpa filter & riwayat */
   buktiReset();   // state foto transfer / nota / tanda tangan form baru
   const qs = new URLSearchParams();
   if (f.dari) qs.set('dari', f.dari);
@@ -1288,6 +1305,9 @@ async function pageJurnal() {
         <button class="tab ${masuk ? 'on' : ''}" data-arah="masuk">⬆ Kas Masuk (BKM)</button>
         <button class="tab ${!masuk ? 'on' : ''}" data-arah="keluar">⬇ Kas Keluar (BKK)</button>
       </div>
+      ${hanyaEntry ? `<div class="flex" style="justify-content:flex-end;margin:-2px 0 8px">
+        <button class="btn btn-gold" id="j-kw-terakhir" title="Cetak kwitansi penerimaan (BKM) terakhir diinput">🖨️ Cetak Kwitansi Terakhir</button>
+      </div>` : ''}
       <div class="preset-row" id="j-preset-row">
         <span class="muted">Kas khusus:</span>
         <button type="button" class="chip" data-preset="us">🪙 Uang Saku</button>
@@ -1418,6 +1438,7 @@ async function pageJurnal() {
       </div>
     </div>
 
+    ${hanyaEntry ? '' : `
     <div class="filters card card-pad mt">
       <div class="field grow"><label>Cari</label><input id="j-q" value="${esc(f.q)}" placeholder="nama, No BKM/BKK, akun, atau keterangan…"></div>
       <div class="field"><label>Dari</label><input type="date" id="j-dari" value="${f.dari}"></div>
@@ -1471,9 +1492,11 @@ async function pageJurnal() {
           <tfoot><tr style="background:var(--surface-2)"><td colspan="${masuk ? 7 : 6}"><strong>Total</strong></td><td class="num"><strong>${fmt(total)}</strong></td><td></td></tr></tfoot>
         </table>` : `<div class="empty"><div class="empty-ico">📒</div><p>Belum ada jurnal ${masuk ? 'pemasukan' : 'pengeluaran'} pada filter ini.</p></div>`}
       </div>
-    </div>`;
+    </div>`}`;
 
   /* --- aksi form --- */
+  const bKwTerakhir = $('#j-kw-terakhir');
+  if (bKwTerakhir) bKwTerakhir.onclick = cetakKwitansiTerakhir;
   $$('[data-arah]').forEach(b => b.onclick = () => {
     if (f.arah === b.dataset.arah) return;
     JEDIT = null; JCUR = null;
@@ -2106,20 +2129,23 @@ async function pageJurnal() {
     segarkanNoBkk();   // sumber pindah antar seri → nomor BKK ikut berganti
   };
 
-  /* --- filter --- */
+  /* --- filter (bukan di mode Entry Jurnal — elemennya tidak dirender) --- */
   pasangCari('j-q', () => STATE.jurnal, () => pageJurnal());
-  const applyFilter = () => {
-    STATE.jurnal = {
-      dari: $('#j-dari').value, sampai: $('#j-sampai').value, q: $('#j-q').value.trim(),
-      jenis_transaksi: $('#j-fjenis').value, tanggal: STATE.jurnal.tanggal, arah: f.arah,
-      preset: STATE.jurnal.preset || ''
+  const elDari = $('#j-dari');
+  if (elDari) {
+    const applyFilter = () => {
+      STATE.jurnal = {
+        dari: $('#j-dari').value, sampai: $('#j-sampai').value, q: $('#j-q').value.trim(),
+        jenis_transaksi: $('#j-fjenis').value, tanggal: STATE.jurnal.tanggal, arah: f.arah,
+        preset: STATE.jurnal.preset || '', entryOnly: f.entryOnly
+      };
+      pageJurnal();
     };
-    pageJurnal();
-  };
-  ['j-dari', 'j-sampai', 'j-fjenis'].forEach(id => $('#' + id).onchange = applyFilter);
-  $('#j-reset').onclick = () => { STATE.jurnal = { tanggal: STATE.jurnal.tanggal, arah: f.arah, preset: STATE.jurnal.preset || '' }; pageJurnal(); };
-  $('#j-ke-iuran2').onclick = bukaGenerate;
-  $('#j-ke-kwitansi').onclick = () => { location.hash = '#/kwitansi'; };
+    ['j-dari', 'j-sampai', 'j-fjenis'].forEach(id => $('#' + id).onchange = applyFilter);
+    $('#j-reset').onclick = () => { STATE.jurnal = { tanggal: STATE.jurnal.tanggal, arah: f.arah, preset: STATE.jurnal.preset || '', entryOnly: f.entryOnly }; pageJurnal(); };
+    $('#j-ke-iuran2').onclick = bukaGenerate;
+    $('#j-ke-kwitansi').onclick = () => { location.hash = '#/kwitansi'; };
+  }
 
   /* --- aksi baris --- */
   $$('[data-jedit]').forEach(b => b.onclick = () => jurnalMuatEdit(b.dataset.jedit));
@@ -10554,6 +10580,11 @@ async function pagePengaturan() {
           <span class="wb-switch" id="wb-switch"></span>
           <span id="wb-aktif-label">WhatsApp Aktif: <strong>—</strong></span>
         </div>
+        <div class="wb-baris" style="margin-top:8px">
+          <span class="wb-switch" id="wk-switch" role="switch" title="Klik untuk on/off"></span>
+          <span id="wk-label">WA Otomatis Pengeluaran Akun Khusus: <strong>—</strong></span>
+        </div>
+        <p class="hint" style="margin:4px 0 12px">Saat <strong>AKTIF</strong>, setiap kas keluar dengan sumber dana <strong>uang saku / tabungan / tagihan lain</strong> otomatis mengantre pesan info (nama, nominal, sisa saldo) ke WA wali santri — nomor dari Data Santri. Sakelar ini berlaku untuk entry, edit &amp; pembagian massal.</p>
         <div class="flex" style="gap:8px;flex-wrap:wrap">
           <button class="btn" id="wb-cek">🔍 Cek Status Bridge</button>
           <button class="btn" id="wb-tes">⚡ Tes Koneksi</button>
@@ -10854,6 +10885,24 @@ async function pagePengaturan() {
       else toast('Gagal: ' + (r.error || ('HTTP ' + r.http)) + (r.teks ? ' — ' + r.teks : ''), 'error');
     } catch (e) { toast(e.message, 'error'); }
     finally { b.disabled = false; }
+  };
+
+  /* --- sakelar WA otomatis pengeluaran akun khusus (pengaturan.wa_keluar_otomatis) --- */
+  const wkSet = (aktif) => {
+    const sw = $('#wk-switch'); if (sw) sw.classList.toggle('on', !!aktif);
+    const lb = $('#wk-label');
+    if (lb) lb.innerHTML = 'WA Otomatis Pengeluaran Akun Khusus: <strong>' + (aktif ? 'AKTIF' : 'MATI') + '</strong>';
+  };
+  wkSet(p.wa_keluar_otomatis !== false);   /* belum pernah diatur → menyala (perilaku lama) */
+  const wkSwitch = $('#wk-switch');
+  if (wkSwitch) wkSwitch.onclick = async () => {
+    const aktif = !(p.wa_keluar_otomatis !== false);
+    wkSet(aktif);
+    try {
+      await API.put('/api/pengaturan', { wa_keluar_otomatis: aktif });
+      p.wa_keluar_otomatis = aktif;
+      toast(aktif ? 'WA otomatis pengeluaran akun khusus DINYALAKAN' : 'WA otomatis pengeluaran akun khusus DIMATIKAN');
+    } catch (e) { wkSet(!aktif); toast(e.message, 'error'); }
   };
 
   const wbAntrian = async () => {
@@ -11231,6 +11280,7 @@ async function pageAkun() {
     <tr>
       <td><strong>${esc(u.nama)}</strong><br><small class="muted">@${esc(u.username)}</small></td>
       <td>${esc(u.nama_santri || '—')}${u.kelas ? `<br><small class="muted">${esc(u.kelas)}</small>` : ''}</td>
+      <td class="wali-sandi" title="Kata sandi tersimpan — tampil untuk admin">${esc(u.sandi_tampil || '••••••••')}</td>
       <td>${u.aktif ? '<span class="badge aktif">aktif</span>' : '<span class="badge cuti">nonaktif</span>'}</td>
       <td class="no-print" style="text-align:right;white-space:nowrap">
         <button class="btn btn-sm" data-pret="${esc(u.santri_id)}" ${u.santri_id ? '' : 'disabled'}>Pratinjau</button>
@@ -11238,7 +11288,7 @@ async function pageAkun() {
         <button class="btn btn-sm" data-edit="${esc(u.id)}">Ubah</button>
         <button class="btn btn-sm btn-danger" data-hapus="${esc(u.id)}">Hapus</button>
       </td>
-    </tr>`).join('') : `<tr><td colspan="4" class="muted">Belum ada akun wali. Pakai tombol <strong>Daftar Login Wali</strong> untuk membuat sekaligus untuk semua santri ber-no HP.</td></tr>`;
+    </tr>`).join('') : `<tr><td colspan="5" class="muted">Belum ada akun wali. Pakai tombol <strong>Daftar Login Wali</strong> untuk membuat sekaligus untuk semua santri ber-no HP.</td></tr>`;
 
   const barisUpj = upjList.length ? upjList.map(u => `
     <tr>
@@ -11257,8 +11307,8 @@ async function pageAkun() {
         <div><h3>🔐 Akun Login &amp; Hak Akses</h3>
           <span class="muted">Akun admin untuk pengurus · akun wali untuk portal orang tua · akun UPJ untuk Kas Khusus Keluar</span></div>
         <div class="flex" style="gap:8px;flex-wrap:wrap">
-          <button class="btn btn-sm btn-primary" id="a-daftar-wali" title="Buat akun wali untuk semua santri ber-no HP — username = no HP, sandi acak, dikirim via WhatsApp">📋 Daftar Login Wali</button>
-          <button class="btn btn-sm" id="a-kirim-wali" title="Buat sandi baru untuk semua akun lalu kirim ke wali via WhatsApp">📤 Kirim Sandi Semua Wali</button>
+          <button class="btn btn-sm btn-primary" id="a-daftar-wali" title="Buat akun wali untuk semua santri ber-no HP — username = no HP, sandi baku 12345678, dikirim via WhatsApp">📋 Daftar Login Wali</button>
+          <button class="btn btn-sm" id="a-kirim-wali" title="Setel ulang sandi semua akun wali ke 12345678 lalu kirim ke wali via WhatsApp">📤 Kirim Sandi Semua Wali</button>
           <button class="btn btn-sm" id="a-tambah">＋ Akun Satuan</button>
           <button class="btn btn-sm" id="a-tambah-upj">＋ Akun UPJ</button>
         </div>
@@ -11291,7 +11341,7 @@ async function pageAkun() {
 
         <div class="table-wrap" style="margin-top:16px">
           <table>
-            <thead><tr><th>Akun Wali</th><th>Santri</th><th>Status</th><th class="no-print" style="text-align:right">Aksi</th></tr></thead>
+            <thead><tr><th>Akun Wali</th><th>Santri</th><th>Kata Sandi</th><th>Status</th><th class="no-print" style="text-align:right">Aksi</th></tr></thead>
             <tbody>${barisWali}</tbody>
           </table>
         </div>
@@ -11416,8 +11466,8 @@ async function formAkunWali(id, list, selesai) {
 }
 
 /* ---------- DAFTAR LOGIN WALI MASSAL ----------
-   username = angka no HP wali, kata sandi dibuat acak server lalu dikirim
-   ke wali via WhatsApp (antrean bot). Sandi hanya tampil sekali di hasil. */
+   username = angka no HP wali, kata sandi baku 12345678 lalu dikirim
+   ke wali via WhatsApp (antrean bot). Sandi juga tampil permanen di tabel admin. */
 async function daftarLoginWali(list, selesai) {
   let santri = [];
   try { santri = await API.get('/api/santri'); }
@@ -11445,7 +11495,7 @@ async function daftarLoginWali(list, selesai) {
 
   openModal('Daftar Login Wali (Massal)', `
     <p class="hint">Akun dibuat untuk <strong>${siap.length} santri</strong> yang belum punya akun wali.
-      <strong>Nama pengguna = nomor HP wali</strong> (angka saja), kata sandi dibuat otomatis oleh sistem.</p>
+      <strong>Nama pengguna = nomor HP wali</strong> (angka saja), kata sandi baku <strong>12345678</strong>.</p>
     <div class="akun-hak" style="margin-top:12px">
       <div><span class="badge aktif">${siap.length} dibuat</span><p>Belum punya akun &amp; no. HP valid.</p></div>
       <div><span class="badge sebagian">${sudahAkun} sudah ada</span><p>Sudah punya akun wali — dilewati.</p></div>
@@ -11471,8 +11521,8 @@ async function daftarLoginWali(list, selesai) {
 async function kirimSandiWali(id, nama, selesai) {
   const massal = !id;
   const tanya = massal
-    ? 'Buat kata sandi BARU untuk semua akun wali lalu kirim ke mereka via WhatsApp?\n\nAkun yang sandinya sudah diganti pemiliknya sendiri akan dilewati.'
-    : `Kirim nama pengguna & kata sandi untuk "${nama}" via WhatsApp?\n\nKata sandi lama akan DIGANTI dengan yang baru.`;
+    ? 'Setel ulang kata sandi semua akun wali ke 12345678 lalu kirim ke mereka via WhatsApp?\n\nAkun yang sandinya sudah diganti pemiliknya sendiri akan dilewati.'
+    : `Kirim nama pengguna & kata sandi untuk "${nama}" via WhatsApp?\n\nKata sandi akan di-set ulang ke baku 12345678.`;
   if (!confirm(tanya)) return;
   try {
     const r = await API.post('/api/pengguna', massal ? { act: 'kirim-akun', semua: true } : { act: 'kirim-akun', id });
@@ -11882,20 +11932,23 @@ function kartuKepulanganHTML(d) {
     <div class="kk-ttd">
       <div class="kk-ttd-kiri">
         <span class="kk-ttd-kecil">Mengetahui,</span>
+        ${p.cap ? `<div class="kk-ttd-cap"><img class="kk-cap" src="${esc(p.cap)}" alt=""></div>` : ''}
         <div class="kk-ttd-blok">
-          <div class="kk-ttd-cap">
-            ${p.cap ? `<img class="kk-cap" src="${esc(p.cap)}" alt="">` : ''}
+          <strong>Mudir</strong>
+          <div class="kk-ttd-ttd">
             ${p.ttd_mudir ? `<img class="kk-ttd-img" src="${esc(p.ttd_mudir)}" alt="">` : '<div class="kk-ttd-ruang"></div>'}
           </div>
-          <strong>Mudir</strong>
           <span>${esc(p.mudir || '')}</span>
         </div>
       </div>
       <div class="kk-ttd-kanan">
         <span>${esc(p.kota || 'Ngawen')}, ${tglPanjang(d.hari_ini)}</span>
+        ${p.cap ? '<div class="kk-ttd-cap" aria-hidden="true"></div>' : ''}
         <div class="kk-ttd-blok">
-          ${p.ttd_bendahara ? `<img class="kk-ttd-img" src="${esc(p.ttd_bendahara)}" alt="">` : '<div class="kk-ttd-ruang"></div>'}
           <strong>Bendahara</strong>
+          <div class="kk-ttd-ttd">
+            ${p.ttd_bendahara ? `<img class="kk-ttd-img" src="${esc(p.ttd_bendahara)}" alt="">` : '<div class="kk-ttd-ruang"></div>'}
+          </div>
           <span>${esc(p.bendahara || '')}</span>
         </div>
       </div>
@@ -12005,24 +12058,7 @@ async function waliKepulangan() {
       <div class="card-head"><div><h3>🧾 Tagihan Belum Lunas</h3>
         <span class="muted">${belum.length} tagihan · ${fmt(d.sisa_total)} — rencana bayar wajib setelah tanggal kepulangan</span></div></div>
       <div class="card-pad"><div class="wali-rows">${rows}</div></div>
-    </div>` : ''}
-
-    <div class="card">
-      <div class="card-head"><div><h3>✍️ Surat Kesanggupan</h3>
-        <span class="muted">Alternatif bila rencana bayar belum lengkap — diisi sendiri oleh wali</span></div></div>
-      <div class="card-pad">
-        ${d.kesanggupan ? `
-          <p style="margin:0 0 10px">✅ Terisi — batas <strong>${tglPanjang(d.kesanggupan.batas)}</strong>
-          ${d.kesanggupan.catatan ? `<br><span class="muted">${esc(d.kesanggupan.catatan)}</span>` : ''}</p>
-          <button class="btn btn-sm btn-danger" id="kes-hapus">✕ Hapus Kesanggupan</button>` : `
-          <div class="form-grid">
-            <div class="field"><label>Tanggal Batas (setelah tanggal kepulangan)</label><input type="date" id="kes-batas"></div>
-            <div class="field full"><label>Catatan (opsional)</label>
-              <textarea id="kes-catatan" placeholder="Contoh: sisa tagihan dibayar setelah pulang ke rumah"></textarea></div>
-          </div>
-          <button class="btn btn-primary" id="kes-simpan" style="margin-top:12px">✍️ Simpan Kesanggupan</button>`}
-      </div>
-    </div>`;
+    </div>` : ''}`;
 
   const kirim = async (body) => {
     try {
@@ -12119,16 +12155,6 @@ async function waliKepulangan() {
     const ok = await kirim({ act: r && r.rencana ? 'hapus-rencana' : 'hapus-angsur', tagihan_id: id });
     if (!ok) b.disabled = false;
   });
-  const ksS = $('#kes-simpan', c);
-  if (ksS) ksS.onclick = async () => {
-    const batas = $('#kes-batas', c).value;
-    if (!batas) return toast('Pilih tanggal batas kesanggupan', 'error');
-    ksS.disabled = true;
-    const ok = await kirim({ act: 'kesanggupan', batas, catatan: $('#kes-catatan', c).value });
-    if (!ok) ksS.disabled = false;
-  };
-  const ksH = $('#kes-hapus', c);
-  if (ksH) ksH.onclick = async () => { ksH.disabled = true; const ok = await kirim({ act: 'hapus-kesanggupan' }); if (!ok) ksH.disabled = false; };
 }
 
 /* ---------------- Kartu Kepulangan (admin) ---------------- */

@@ -2110,10 +2110,13 @@ body.mode-wali .toast.error { background: var(--red); color: #fff; }
 .kk-ttd-blok { display: flex; flex-direction: column; align-items: center; min-width: 170px; text-align: center; }
 .kk-ttd-ruang { height: 52px; }
 .kk-ttd-img { max-height: 52px; max-width: 170px; object-fit: contain; }
-.kk-ttd-blok strong { font-size: 12.5px; margin-top: 2px; }
+.kk-ttd-blok strong { font-size: 12.5px; }
 .kk-ttd-blok span { font-size: 11.5px; color: #46618a; }
-.kk-ttd-blok::after {
-  content: ''; display: block; width: 150px; border-bottom: 1.5px solid #0f2440; margin-top: 2px;
+/* garis tanda tangan — tanda tangan duduk di garis, nama di bawah garis */
+.kk-ttd-ttd {
+  display: flex; align-items: flex-end; justify-content: center;
+  min-height: 52px; width: 100%; padding-bottom: 3px; margin-top: 2px;
+  border-bottom: 1.5px solid #0f2440;
 }
 
 /* baris rencana/angsur di portal wali */

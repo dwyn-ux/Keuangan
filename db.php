@@ -496,6 +496,7 @@ function db_default(): array {
             'tahun_ajaran'   => '2025/2026',
             'saldo_awal'     => 5000000,   // saldo awal kas TUNAI (cash) — saldo awal tiap bank di saldo_awal_bank
             'saldo_awal_bank'=> ['BRI' => 0, 'BSI' => 0, 'BPD' => 0],  // saldo awal per bank (nambah total Saldo Kas)
+            'wa_keluar_otomatis' => true,  // sakelar WA otomatis info pengeluaran akun khusus ke wali (Pengaturan → WA Bridge)
             'logo_teks'      => 'PP',
         ],
         'kategori'      => [],

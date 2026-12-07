@@ -351,8 +351,11 @@ function wa_pesan_kas(array $db, array $j, float $sisa): string {
     return implode("\n", $lines);
 }
 
-/** Antrekan info kas keluar ke wali (No WA dari Data Santri) — true bila pesan dibuat */
+/** Antrekan info kas keluar ke wali (No WA dari Data Santri) — true bila pesan dibuat.
+    Sakelar `pengaturan.wa_keluar_otomatis` (Pengaturan → WA Bridge): mati = lewati semua
+    pengeluaran akun khusus (entry, edit & batch). Default menyala bila belum pernah diatur. */
 function wa_antre_kas_keluar(array &$db, array $j): bool {
+    if (array_key_exists('wa_keluar_otomatis', $db['pengaturan']) && !$db['pengaturan']['wa_keluar_otomatis']) { return false; }
     if ((string)($j['arah'] ?? '') !== 'keluar') { return false; }
     $sumber = (string)($j['sumber_dana'] ?? '');
     if (!in_array($sumber, kas_khusus_akun_list(), true)) { return false; }
@@ -530,6 +533,8 @@ function pengguna_bersih(array $u, array $db): array {
         'dibuat'      => (string)($u['dibuat'] ?? ''),
         'ubah'        => (string)($u['ubah'] ?? ''),
         'sandi_kirim' => (string)($u['sandi_kirim'] ?? ''),
+        /* sandi plaintext terakhir (hanya utk ditampilkan admin di daftar akun wali) */
+        'sandi_tampil' => (string)($u['sandi_tampil'] ?? ''),
     ];
 }
 
@@ -540,14 +545,6 @@ function pengguna_sinkron_counter(array &$db): void {
         if (preg_match('/(\d+)$/', (string)($u['id'] ?? ''), $m)) { $n = max($n, (int)$m[1]); }
     }
     $db['counters']['pengguna'] = $n;
-}
-
-/** Kata sandi acak utk daftar login wali —8 karakter huruf/angka (tanpa 0/O/1/l/I) */
-function sandi_acak(int $n = 8): string {
-    $al = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
-    $s  = '';
-    for ($i = 0; $i < $n; $i++) { $s .= $al[random_int(0, strlen($al) - 1)]; }
-    return $s;
 }
 
 /** URL aplikasi (penyewaan dari host request) — utk tautan masuk di pesan WhatsApp */
@@ -697,6 +694,7 @@ if ($p === 'auth') {
             if ($idxU === null) { fail('Akun tidak ditemukan', 404); }
             if (!password_verify($lama, (string)$db['pengguna'][$idxU]['sandi'])) { fail('Kata sandi lama salah', 401); }
             $db['pengguna'][$idxU]['sandi'] = sandi_hash_baru($baru);
+            $db['pengguna'][$idxU]['sandi_tampil'] = $baru;   /* tersimpan utk dilihat admin */
             $db['pengguna'][$idxU]['ubah']  = date('c');
             /* penanda sandi sudah diganti PEMILIKNYA — kirim-massal tak boleh menimpa */
             $db['pengguna'][$idxU]['ubah_sandi_wali'] = date('c');
@@ -795,10 +793,10 @@ if ($SESI && (string)($SESI['peran'] ?? '') === 'admin' && $p !== 'gdrive') {
 
 /* =========================================================
  * AKUN LOGIN (ADMIN & WALI SANTRI) — kelola dari Pengaturan
- * GET    p=pengguna                       daftar akun (tanpa hash sandi)
+ * GET    p=pengguna                       daftar akun (tanpa hash sandi; sertakan sandi_tampil utk wali)
  * POST   p=pengguna {peran, username, sandi, nama, santri_id, aktif}
- * POST   p=pengguna {act:'daftar-wali', kirim}          daftar login wali massal (username = no HP)
- * POST   p=pengguna {act:'kirim-akun', id|semua:true}   kirim kredensial via WhatsApp (sandi baru acak)
+ * POST   p=pengguna {act:'daftar-wali', kirim}          daftar login wali massal (username = no HP, sandi baku 12345678)
+ * POST   p=pengguna {act:'kirim-akun', id|semua:true}   kirim kredensial via WhatsApp (sandi diset ulang ke 12345678)
  * PUT    p=pengguna&id=USN-00001 {…}      ubah (sandi opsional)
  * DELETE p=pengguna&id=USN-00001          hapus
  * ========================================================= */
@@ -819,10 +817,10 @@ if ($p === 'pengguna') {
     /* ---------- DAFTAR LOGIN WALI MASSAL + KIRIM KREDENSIAL WHATSAPP ----------
      * POST p=pengguna {act:'daftar-wali', kirim:true}
      *   buat akun untuk semua santri ber-no HP yang belum punya akun wali;
-     *   username = angka no HP, kata sandi acak (hanya dikembalikan sekali di sini).
+     *   username = angka no HP, kata sandi baku 12345678 (ikut disimpan ke sandi_tampil).
      * POST p=pengguna {act:'kirim-akun', id}         → 1 akun
      * POST p=pengguna {act:'kirim-akun', semua:true} → seluruh akun wali (kumulatif)
-     *   sandi lama DIGANTI dgn acak baru lalu dikirim — akun yang sandinya sudah
+     *   sandi di-set ulang ke baku 12345678 lalu dikirim — akun yang sandinya sudah
      *   diganti pemiliknya sendiri dilewati saat kirim massal. */
     if ($method === 'POST' && in_array((string)($body['act'] ?? ''), ['daftar-wali', 'kirim-akun'], true)) {
         auth_admin($db);
@@ -849,12 +847,13 @@ if ($p === 'pengguna') {
                 if (isset($pakaiUser[$userP])) { $lewati++; continue; }
                 $namaSan  = (string)($sD['nama'] ?? '');
                 $kelasSan = (string)($sD['kelas'] ?? '');
-                $sandiP   = sandi_acak();
+                $sandiP   = '12345678';   /* sandi baku akun wali */
                 $recP = [
                     'id'          => uid($db, 'pengguna'),
                     'peran'       => 'wali',
                     'username'    => $userP,
                     'sandi'       => sandi_hash_baru($sandiP),
+                    'sandi_tampil'=> $sandiP,
                     'nama'        => 'Wali ' . $namaSan,
                     'santri_id'   => $sidP,
                     'aktif'       => true,
@@ -920,9 +919,10 @@ if ($p === 'pengguna') {
             if ($hpK === '') { $tanpaHpK++; continue; }
             $namaSanK = $sK ? (string)$sK['nama'] : '';
             $kelasK   = $sK ? (string)$sK['kelas'] : '';
-            $sandiK   = sandi_acak();
-            $db['pengguna'][$iK]['sandi']       = sandi_hash_baru($sandiK);
-            $db['pengguna'][$iK]['sandi_kirim'] = date('c');
+            $sandiK   = '12345678';   /* sandi baku akun wali */
+            $db['pengguna'][$iK]['sandi']        = sandi_hash_baru($sandiK);
+            $db['pengguna'][$iK]['sandi_tampil'] = $sandiK;
+            $db['pengguna'][$iK]['sandi_kirim']  = date('c');
             wa_antre_akun($db, $hpK, $namaSanK !== '' ? $namaSanK : (string)$uK['nama'],
                 wa_pesan_akun($urlP, (string)$uK['username'], $sandiK, $namaSanK, $kelasK), (string)$uK['id']);
             $antreK++;
@@ -976,6 +976,7 @@ if ($p === 'pengguna') {
             'peran'     => $peran,
             'username'  => $user,
             'sandi'     => sandi_hash_baru($sandi),
+            'sandi_tampil' => $sandi,
             'nama'      => $nama,
             'santri_id' => $peran === 'wali' ? $sidU : '',
             'aktif'     => $aktif,
@@ -1006,6 +1007,7 @@ if ($p === 'pengguna') {
         if (isset($body['sandi']) && (string)$body['sandi'] !== '') {
             if (strlen((string)$body['sandi']) < 4) { fail('Kata sandi minimal 4 karakter'); }
             $uU['sandi'] = sandi_hash_baru((string)$body['sandi']);
+            $uU['sandi_tampil'] = (string)$body['sandi'];   /* tersimpan utk dilihat admin */
         }
         if (isset($body['aktif']))      { $uU['aktif'] = (bool)$body['aktif']; }
         if (isset($body['santri_id']) && $uU['peran'] === 'wali') {
@@ -1270,7 +1272,7 @@ function kepulangan_eval(array $db, string $sid): array {
 
     if ($lunas)        { $alasan = 'Tagihan sudah lunas — kartu bisa diunduh'; }
     elseif ($terkunci) { $alasan = 'Lewat tanggal kepulangan — tagihan belum lunas, kartu terkunci sampai lunas'; }
-    elseif (!$siap)    { $alasan = 'Lengkapi rencana bayar / angsur atau isi surat kesanggupan dulu'; }
+    elseif (!$siap)    { $alasan = 'Lengkapi rencana bayar / angsur dulu'; }
     else               { $alasan = 'Rencana bayar lengkap — kartu siap diunduh'; }
 
     return [
@@ -1971,6 +1973,8 @@ if ($p === 'pengaturan') {
             if (isset($body[$k])) { $db['pengaturan'][$k] = (string)$body[$k]; }
         }
         if (isset($body['saldo_awal'])) { $db['pengaturan']['saldo_awal'] = (float)$body['saldo_awal']; }
+        /* sakelar on/off WA otomatis pengeluaran akun khusus (kirim ke wali) */
+        if (array_key_exists('wa_keluar_otomatis', $body)) { $db['pengaturan']['wa_keluar_otomatis'] = (bool)$body['wa_keluar_otomatis']; }
         /* hapus gambar: kirim field gambar (logo, ttd_mudir, ttd_bendahara, cap, cover_*) = '' — upload tak pernah mengirim nilai kosong */
         foreach (array_merge(['logo', 'ttd_mudir', 'ttd_bendahara', 'cap'], cover_lap()) as $g) {
             if (array_key_exists($g, $body) && (string)$body[$g] === '' && (string)($db['pengaturan'][$g] ?? '') !== '') {
