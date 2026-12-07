@@ -220,6 +220,37 @@ function segarkanHalaman() {
 });
 </script>
 
+<!-- ============ PWA sejak awal: service worker + jebakan beforeinstallprompt ============
+     app.js dimuat SETELAH fetch api.php?p=versi (bisa sampai timeout 4 detik di HP).
+     Bila event load / beforeinstallprompt sudah lewat sebelum app.js selesai, listener
+     yang terpasang di app.js tidak pernah jalan → service worker tak terdaftar →
+     Chrome menganggap tak layak pasang → tombol Instal di HP jadi panduan abu-abu
+     (di laptop jaringan cepat, app.js selalu sempat → tombol aktif). Karena itu
+     semuanya dipasang di sini, inline, sebelum aset apa pun dimuat. -->
+<script>
+(function () {
+  /* 1. service worker — daftar langsung (hanya http(s) asli, bukan file://) */
+  if ('serviceWorker' in navigator
+      && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+  /* 2. jebakan prompt instalasi — event dititipkan ke window, dibaca app.js
+        lewat window.__pwaSinkronPwa bila sudah siap */
+  window.__pwaPrompt = null;
+  window.__pwaInstalled = false;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    window.__pwaPrompt = e;
+    if (typeof window.__pwaSinkronPwa === 'function') window.__pwaSinkronPwa();
+  });
+  window.addEventListener('appinstalled', function () {
+    window.__pwaInstalled = true;
+    window.__pwaPrompt = null;
+    if (typeof window.__pwaSinkronPwa === 'function') window.__pwaSinkronPwa();
+  });
+})();
+</script>
+
 <!-- ============ Aset lokal dimuat memakai penanda versi server (?v=<sidik jari>)
      Setelah git pull / upload file, halaman selalu mengambil kode TERBARU walau
      aturan Cache-Control di .htaccess tidak aktif di hosting. Bila API gagal atau

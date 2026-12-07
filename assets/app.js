@@ -11872,6 +11872,7 @@ function waliAkun() {
       <div class="card-pad">
         <p class="muted" style="font-size:12.5px;margin:0 0 10px">Pasang aplikasi di layar utama HP — buka lebih cepat seperti aplikasi biasa, tanpa buka browser.</p>
         <button class="btn btn-primary btn-block" id="pwaInstallBtn">📲 Instal ke HP</button>
+        <p class="muted" id="pwaInstallPanduan" hidden style="font-size:12.5px;margin:0;line-height:1.65"></p>
       </div>
     </div>
 
@@ -12038,14 +12039,15 @@ function pwaSudahInstal() {
 function pwaPasangTombol() {
   const kartu = $('#pwaInstallCard');
   if (!kartu) return;
-  /* sembunyikan bila sudah terpasang / prompt tidak tersedia (mis. iOS Safari
-     yang tidak memancarkan beforeinstallprompt — tombol tetap ditampilkan
-     dengan panduan singkat bila belum standalone) */
+  /* sembunyikan bila sudah terpasang (standalone / iOS home-screen) */
   if (pwaSudahInstal()) { kartu.hidden = true; return; }
   kartu.hidden = false;
   const btn = $('#pwaInstallBtn');
-  if (!btn) return;
-  if (PWA_DEFERRED) {
+  const panduan = $('#pwaInstallPanduan');
+  if (PWA_DEFERRED && btn) {
+    /* prompt Chrome tersedia → tombol instalan aktif */
+    if (panduan) panduan.hidden = true;
+    btn.hidden = false;
     btn.textContent = '📲 Instal ke HP';
     btn.disabled = false;
     btn.onclick = async () => {
@@ -12055,42 +12057,35 @@ function pwaPasangTombol() {
       pwaPasangTombol();
     };
   } else {
-    /* tanpa prompt (iOS / sudah pernah ditolak): tampilkan panduan manual */
-    btn.textContent = 'Cara memasang: menu ⋮ browser → "Tambahkan ke layar utama"';
-    btn.disabled = true;
-    btn.onclick = null;
+    /* prompt tak tersedia (iOS Safari / Chrome pernah menolak / kelayakan belum
+       terpenuhi): sembunyikan tombol, tampilkan langkah manual sesuai perangkat */
+    if (btn) { btn.hidden = true; btn.onclick = null; btn.disabled = false; }
+    if (panduan) {
+      const ua = navigator.userAgent || '';
+      const iOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const Android = /Android/i.test(ua);
+      panduan.hidden = false;
+      panduan.innerHTML = iOS
+        ? '📱 <strong>iPhone / iPad (Safari):</strong> ketuk tombol <strong>Bagikan</strong> (kotak dengan panah ↑) di bilah bawah → pilih <strong>Tambahkan ke Layar Utama</strong> → <strong>Tambahkan</strong>.'
+        : Android
+          ? '📱 <strong>Chrome Android:</strong> ketuk menu <strong>⋮</strong> di pojok kanan atas → pilih <strong>Install app</strong> (atau <strong>Tambahkan ke layar utama</strong>). Bila belum muncul, tutup lalu buka situs ini sekali lagi agar Chrome sempat memeriksa kelayakan.'
+          : '💻 Buka menu <strong>⋮</strong> browser → <strong>Install app</strong>, atau klik ikon <strong>⬇</strong> di bilah alamat.';
+    }
   }
 }
 
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  PWA_DEFERRED = e;
+/* Event beforeinstallprompt & appinstalled sudah dijepit inline di index.html
+   sejak dokumen dibaca (app.js bisa terlambat karena fetch p=versi) — di sini
+   tinggal menyerapnya + menyegarkan tombol. */
+function pwaSinkronPwa() {
+  if (window.__pwaPrompt && PWA_DEFERRED !== window.__pwaPrompt) PWA_DEFERRED = window.__pwaPrompt;
+  const sebelum = PWA_INSTALLED;
+  if (window.__pwaInstalled) PWA_INSTALLED = true;
+  if (PWA_INSTALLED && !sebelum) toast('Aplikasi berhasil dipasang di HP');
   pwaPasangTombol();
-});
-window.addEventListener('appinstalled', () => {
-  PWA_INSTALLED = true;
-  PWA_DEFERRED = null;
-  pwaPasangTombol();
-  toast('Aplikasi berhasil dipasang di HP');
-});
-
-/* registrasi service worker — hanya http(s) asli (bukan file://) */
-if ('serviceWorker' in navigator
-    && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').then((reg) => {
-      /* saat ada versi baru dari server, langsung ambil (bukan tunggu tutup tab) */
-      reg.addEventListener('updatefound', () => {
-        const sw = reg.installing;
-        if (sw) sw.addEventListener('statechange', () => {
-          if (sw.state === 'installed' && navigator.serviceWorker.controller) {
-            /* biarkan banner versi_kode yang mengurus reload */
-          }
-        });
-      });
-    }).catch(() => {});
-  });
 }
+window.__pwaSinkronPwa = pwaSinkronPwa;
+pwaSinkronPwa();
 
 /* =========================================================
    INIT
