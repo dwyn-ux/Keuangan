@@ -429,10 +429,10 @@ $('#sandiBannerBtn').onclick = () => { location.hash = '#/pengaturan'; setTimeou
 $('#sandiBannerX').onclick = () => { $('#sandiBanner').hidden = true; };
 
 /* ---------------- Router ---------------- */
-const ROUTES = { dashboard: () => (peranUpj() ? pageUpjDashboard() : pageDashboard()), jurnal: () => { if (STATE.jurnal) STATE.jurnal.entryOnly = false; return pageJurnal(); }, 'entry-jurnal': () => { STATE.jurnal = Object.assign({}, STATE.jurnal, { entryOnly: true }); return pageJurnal(); }, iuran: pageIuran, santri: pageSantri, rekap: pageRekap, laporan: pageLaporan, pengaturan: pagePengaturan, kwitansi: pageKwitansi, 'saldo-akun': pageSaldoAkun, 'surat-tagihan': pageSuratTagihan, kepulangan: pageKepulangan, 'mutasi-us': () => pageMutasi('us'), 'mutasi-tab': () => pageMutasi('tab'), 'mutasi-lain': () => pageMutasi('lain'), kreditur: pageKreditur, gaji: pageGaji, 'kaskus-keluar': pageKaskusKeluar, 'rekap-saldo': pageRekapSaldoUpj, 'laporan-cetak': pageLaporanCetak };
+const ROUTES = { dashboard: () => (peranUpj() ? pageUpjDashboard() : pageDashboard()), jurnal: () => { if (STATE.jurnal) STATE.jurnal.entryOnly = false; return pageJurnal(); }, 'entry-jurnal': () => { STATE.jurnal = Object.assign({}, STATE.jurnal, { entryOnly: true, dari: '', sampai: '', q: '', jenis_transaksi: 'semua' }); return pageJurnal(); }, iuran: pageIuran, santri: pageSantri, rekap: pageRekap, laporan: pageLaporan, pengaturan: pagePengaturan, kwitansi: pageKwitansi, 'saldo-akun': pageSaldoAkun, 'surat-tagihan': pageSuratTagihan, kepulangan: pageKepulangan, 'mutasi-us': () => pageMutasi('us'), 'mutasi-tab': () => pageMutasi('tab'), 'mutasi-lain': () => pageMutasi('lain'), kreditur: pageKreditur, gaji: pageGaji, 'kaskus-keluar': pageKaskusKeluar, 'rekap-saldo': pageRekapSaldoUpj, 'laporan-cetak': pageLaporanCetak };
 const TITLES = {
   dashboard: ['Dashboard', 'Ringkasan keuangan pesantren'],
-  jurnal: ['Jurnal Kas', 'Entry kas masuk (BKM) — multi tagihan santri & nama manual — serta kas keluar (BKK)'],
+  jurnal: ['Jurnal Kas', 'Riwayat kas masuk (BKM) & kas keluar (BKK) — filter, edit & hapus — pencatatan kas baru lewat menu Entry Jurnal'],
   'entry-jurnal': ['Entry Jurnal', 'Form entry kas masuk (BKM) & kas keluar (BKK) tanpa riwayat — cetak kwitansi terakhir & WA otomatis'],
   iuran: ['Iuran Santri', 'Tagihan, pembayaran & tunggakan — halaman tanpa menu: lewat Generate (Jurnal Kas) atau Lihat Tunggakan (Dashboard)'],
   santri: ['Data Santri', 'Kolom tagihan SPP, Infaq, Laundry & lainnya'],
@@ -500,8 +500,8 @@ function bukaGenerate() {
 $('#btnMenu').onclick = () => $('#sidebar').classList.toggle('open');
 $('#btnTambahCepat').onclick = () => {
   STATE.jurnal.arah = 'masuk';
-  if ((location.hash.split('?')[0] || '') === '#/jurnal') pageJurnal();
-  else location.hash = '#/jurnal';
+  if ((location.hash.split('?')[0] || '') === '#/entry-jurnal') pageJurnal();
+  else location.hash = '#/entry-jurnal';
 };
 
 /* ---------------- Petunjuk & penjelasan — tombol 👁️ di topbar ----------------
@@ -1307,7 +1307,11 @@ async function pageJurnal() {
       </div>
       ${hanyaEntry ? `<div class="flex" style="justify-content:flex-end;margin:-2px 0 8px">
         <button class="btn btn-gold" id="j-kw-terakhir" title="Cetak kwitansi penerimaan (BKM) terakhir diinput">🖨️ Cetak Kwitansi Terakhir</button>
-      </div>` : ''}
+      </div>` : `<div class="flex" style="justify-content:space-between;align-items:center;gap:8px;margin:-2px 0 10px">
+        <span class="muted" style="font-size:12.5px">Riwayat jurnal ${masuk ? 'pemasukan' : 'pengeluaran'} — pencatatan kas baru lewat menu <strong>Entry Jurnal</strong>.</span>
+        <a class="btn btn-gold btn-sm" href="#/entry-jurnal">✍️ Entry Kas</a>
+      </div>`}
+      ${hanyaEntry ? `
       <div class="preset-row" id="j-preset-row">
         <span class="muted">Kas khusus:</span>
         <button type="button" class="chip" data-preset="us">🪙 Uang Saku</button>
@@ -1435,7 +1439,7 @@ async function pageJurnal() {
           </div>
         </div>
         <p class="hint muted" id="j-hint" style="margin-top:10px">Semua kas keluar dicatat sebagai <strong>Cas</strong> (tunai) — <strong>sumber dana</strong> hanya menentukan akun pemasukan yang berkurang; kas &amp; laporan ikut menyesuaikan.</p>`}
-      </div>
+      </div>` : ''}
     </div>
 
     ${hanyaEntry ? '' : `
@@ -1517,7 +1521,9 @@ async function pageJurnal() {
     return isi.length === 1 ? isi[0] : null;
   };
 
-  if (masuk) {
+  if (!hanyaEntry) {
+    /* mode riwayat (menu Jurnal Kas) — form tidak dirender, seluruh setup form dilewati */
+  } else if (masuk) {
     JPILIH = new Set(); JKASKUS = []; JTAGIHAN = []; JNANTI = []; JLUNAS = 0; JEMPTY = ''; JNOM_OVR = {};
     if (!JEDIT) JNOM_AUTO = false;
     jurnalAkunSelect('masuk', '');
@@ -2078,7 +2084,8 @@ async function pageJurnal() {
       } catch (e) { toast(e.message, 'error'); }
     };
   }
-  $('#j-batal').onclick = () => { JEDIT = null; JCUR = null; pageJurnal(); };
+  const batalEl = $('#j-batal');   /* null di mode riwayat (form tak dirender) */
+  if (batalEl) batalEl.onclick = () => { JEDIT = null; JCUR = null; pageJurnal(); };
 
   /* --- No BKK otomatis mengikuti seri sumber dana (kas khusus ↔ kas biasa) --- */
   const jBkkEl = $('#j-bkk');
@@ -2148,7 +2155,11 @@ async function pageJurnal() {
   }
 
   /* --- aksi baris --- */
-  $$('[data-jedit]').forEach(b => b.onclick = () => jurnalMuatEdit(b.dataset.jedit));
+  $$('[data-jedit]').forEach(b => b.onclick = () => {
+    /* mode riwayat (Jurnal Kas) tanpa form → buka formnya di Entry Jurnal */
+    if (!hanyaEntry) { JEDIT = b.dataset.jedit; location.hash = '#/entry-jurnal'; return; }
+    jurnalMuatEdit(b.dataset.jedit);
+  });
   $$('[data-jkw]').forEach(b => b.onclick = () => bukaKwitansiBKK(b.dataset.jkw));
   $$('[data-jdel]').forEach(b => b.onclick = async () => {
     if (!confirm('Hapus jurnal ini? Transaksi kas terkait ikut terhapus & tagihan iurannya (bila ada) kembali belum terbayar.')) return;
@@ -2156,10 +2167,10 @@ async function pageJurnal() {
     catch (e) { toast(e.message, 'error'); }
   });
 
-  if (JEDIT) {
+  if (JEDIT && hanyaEntry) {
     const j = JLIST.find(x => x.id === JEDIT);
     if (j) jurnalIsiForm(j); else JEDIT = null;
-  }
+  } else if (JEDIT) { JEDIT = null; }   /* mode riwayat tanpa form — buang penanda edit */
 }
 
 function jurnalIsiForm(j) {
@@ -2324,12 +2335,12 @@ function upjHintSaldo(el, cfg, v, list) {
   el.style.color = blok ? '#ef4444' : '';
 }
 
-/** Buka Jurnal Kas dengan preset akun kas khusus (entry dipindah ke sini) */
+/** Buka Entry Jurnal dengan preset akun kas khusus (form entry ada di halaman ini) */
 function bukaJurnalKas(cfg, arah) {
   STATE.jurnal = Object.assign({}, STATE.jurnal, { arah: arah === 'keluar' ? 'keluar' : 'masuk', preset: cfg ? cfg.kode : '' });
   JEDIT = null;
-  if (location.hash.split('?')[0] === '#/jurnal') pageJurnal();
-  else location.hash = '#/jurnal';
+  if (location.hash.split('?')[0] === '#/entry-jurnal') pageJurnal();
+  else location.hash = '#/entry-jurnal';
 }
 
 /* =========================================================
@@ -2810,8 +2821,9 @@ async function pageMutasi(kode) {
     STATE.jurnal = Object.assign({}, STATE.jurnal, {
       arah: j.arah === 'keluar' ? 'keluar' : 'masuk', preset: ''
     });
-    toast('Membuka ' + (j.no_bkm || j.no_bkk || '') + ' di Jurnal Kas untuk diedit');
-    location.hash = '#/jurnal';
+    toast('Membuka ' + (j.no_bkm || j.no_bkk || '') + ' di Entry Jurnal untuk diedit');
+    if (location.hash.split('?')[0] === '#/entry-jurnal') pageJurnal();
+    else location.hash = '#/entry-jurnal';
   });
   $$('[data-mdel]').forEach(b => b.onclick = async () => {
     if (!confirm('Hapus mutasi ini? Transaksi kas terkait ikut terhapus & saldo akun menyesuaikan.')) return;
@@ -7938,8 +7950,8 @@ async function pageRekap() {
   };
   if ($('#rk-jurnal')) $('#rk-jurnal').onclick = () => {
     STATE.jurnal.arah = 'masuk';
-    if ((location.hash.split('?')[0] || '') === '#/jurnal') pageJurnal();
-    else location.hash = '#/jurnal';
+    if ((location.hash.split('?')[0] || '') === '#/entry-jurnal') pageJurnal();
+    else location.hash = '#/entry-jurnal';
   };
 }
 
