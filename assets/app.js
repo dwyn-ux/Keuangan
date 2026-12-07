@@ -11606,16 +11606,12 @@ async function waliBeranda() {
   let d;
   try { d = await waliAmbil('ringkas'); } catch (e) { return waliGagal(e); }
   const c = $('#waliContent');
-  const s = d.santri || {}, saldo = d.saldo || {}, tb = d.tagihan_bulan || {}, tg = d.tunggakan || {};
+  const s = d.santri || {}, saldo = d.saldo || {}, tg = d.tunggakan || {};
   const kartuSaldo = WALI_AKUN.map(a => `
-    <button class="wali-saldo" type="button" data-akun="${a.k}">
-      <span class="wali-saldo-ico">${a.ico}</span>
+    <div class="wali-saldo">
       <span class="wali-saldo-nama">${a.nama}</span>
       <strong>${fmt(saldo[a.key] || 0)}</strong>
-      <span class="wali-saldo-sub">Lihat mutasi ›</span>
-    </button>`).join('');
-  const rowsBulan = (tb.rows || []).slice(0, 4).map(r => waliBarisTagihan(r)).join('')
-    || `<p class="muted" style="font-size:13px;margin:0">Tidak ada tagihan pada bulan ini.</p>`;
+    </div>`).join('');
   const rowsTunggak = (tg.rows || []).slice(0, 3).map(r => waliBarisTagihan(r, true)).join('');
   const menuCepat = [
     { ico: '🧾', judul: 'Biaya Tagihan', sub: 'Tagihan & tunggakan', href: '#/wali/tagihan' },
@@ -11638,28 +11634,13 @@ async function waliBeranda() {
       <span class="badge ${s.status === 'aktif' ? 'aktif' : 'cuti'}">${esc(s.status || '-')}</span>
     </div>
 
-    <div class="wali-menu">${menuCepat}</div>
-
     <div class="wali-saldo-grid">${kartuSaldo}</div>
+
+    <div class="wali-menu">${menuCepat}</div>
 
     <div class="wali-total">
       <div><span>Total Saldo Kas Khusus</span><strong class="hijau">${fmt(saldo.total || 0)}</strong></div>
       <div><span>Total Tagihan Belum Lunas</span><strong class="merah">${fmt(d.sisa_semua || 0)}</strong></div>
-    </div>
-
-    <div class="card">
-      <div class="card-head">
-        <div><h3>🧾 Tagihan ${esc(periodeLabel(tb.periode || thisMonth()))}</h3>
-          <span class="muted">${tb.jumlah || 0} tagihan · sisa ${fmt(tb.sisa || 0)}</span></div>
-        <a class="btn btn-sm" href="#/wali/tagihan">Lihat Semua</a>
-      </div>
-      <div class="card-pad">
-        <div class="wali-progress">
-          <div class="progress"><span style="width:${tb.persen || 0}%"></span></div>
-          <span class="muted">Lunas ${tb.persen || 0}% — dibayar ${fmt(tb.dibayar || 0)} dari ${fmt(tb.total || 0)}</span>
-        </div>
-        <div class="wali-rows">${rowsBulan}</div>
-      </div>
     </div>
 
     ${tg.jumlah ? `
@@ -11676,7 +11657,6 @@ async function waliBeranda() {
     <p class="wali-footer muted">Data diperbarui langsung dari pesantren · akun <strong>${esc(SESI.username || '')}</strong></p>
   `;
   waliPasangSandi();
-  $$('.wali-saldo', c).forEach(b => b.onclick = () => { WALI_STATE.akun = b.dataset.akun; location.hash = '#/wali/mutasi'; });
   $$('[data-akun-menu]', c).forEach(b => b.onclick = () => { WALI_STATE.akun = b.dataset.akunMenu; location.hash = '#/wali/mutasi'; });
   $$('[data-tag]', c).forEach(el => el.onclick = () => waliRiwayat(d.tunggakan.rows.find(r => r.id === el.dataset.tag)));
 }

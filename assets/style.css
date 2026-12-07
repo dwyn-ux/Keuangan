@@ -1820,17 +1820,15 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 .wali-hero-sub { display: block; font-size: 12px; opacity: .9; margin-top: 2px; }
 .wali-hero .badge { background: rgba(255,255,255,.22); color: #fff; flex-shrink: 0; }
 
-.wali-saldo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.wali-saldo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .wali-saldo {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
-  padding: 13px 14px; text-align: left; cursor: pointer; box-shadow: var(--shadow);
-  transition: transform .15s, box-shadow .15s;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  padding: 8px 10px; text-align: left; cursor: default; box-shadow: var(--shadow);
 }
-.wali-saldo:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
 .wali-saldo-ico { font-size: 20px; }
-.wali-saldo-nama { font-size: 11.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
-.wali-saldo strong { font-size: 16.5px; font-weight: 800; color: var(--gold); letter-spacing: -.3px; }
+.wali-saldo-nama { font-size: 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
+.wali-saldo strong { font-size: 14px; font-weight: 800; color: var(--gold); letter-spacing: -.3px; }
 .wali-saldo-sub { font-size: 11px; color: var(--muted); }
 
 .wali-total {
@@ -1961,7 +1959,6 @@ body.mode-wali .toast.error { background: var(--red); color: #fff; }
   .topbar-right .btn { padding: 7px 11px; font-size: 12.5px; }
 }
 @media (max-width: 400px) {
-  .wali-saldo-grid { grid-template-columns: 1fr 1fr; }
   .wali-total { grid-template-columns: 1fr 1fr; }
 }
 
