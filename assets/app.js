@@ -454,6 +454,7 @@ const TITLES = {
 
 function navigate() {
   if (window.__waPoll) { clearInterval(window.__waPoll); window.__waPoll = null; }
+  if (window.__setNav) { window.removeEventListener('scroll', window.__setNav); window.__setNav = null; }
   const hash = (location.hash.replace('#/', '') || 'dashboard').split('?')[0];
   /* portal wali punya rute sendiri (#/wali, #/wali/tagihan, #/wali/mutasi, #/wali/riwayat, #/wali/akun) */
   if (SESI && SESI.peran === 'wali') { waliNavigate(hash); return; }
@@ -10424,8 +10425,18 @@ async function pageKwitansi() {
 async function pagePengaturan() {
   const p = await API.get('/api/pengaturan');
   $('#content').innerHTML = `
+    <div class="tabs set-nav no-print" id="set-nav">
+      <button type="button" class="tab on" data-sec="sec-profil">🕌 Profil</button>
+      <button type="button" class="tab" data-sec="sec-kategori">🗂️ Kategori</button>
+      <button type="button" class="tab" data-sec="sec-akun">📚 Akun Kas</button>
+      <button type="button" class="tab" data-sec="akun-login">🔐 Akun Login</button>
+      <button type="button" class="tab" data-sec="sec-backup">💾 Backup</button>
+      <button type="button" class="tab" data-sec="sec-wa">🔗 WA Bridge</button>
+      <button type="button" class="tab" data-sec="sec-drive">☁️ Google Drive</button>
+      <button type="button" class="tab" data-sec="sec-zona">⚠️ Zona Berbahaya</button>
+    </div>
     <div class="grid grid-2">
-      <div class="card">
+      <div class="card" id="sec-profil">
         <div class="card-head"><h3>🕌 Profil Pesantren</h3></div>
         <div class="card-pad">
           <div class="form-grid">
@@ -10477,13 +10488,13 @@ async function pagePengaturan() {
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" id="sec-kategori">
         <div class="card-head"><h3>🗂️ Kategori Transaksi</h3><button class="btn btn-sm btn-primary" id="k-add">＋ Tambah</button></div>
         <div class="table-wrap" id="k-list"></div>
       </div>
     </div>
 
-    <div class="card mt">
+    <div class="card mt" id="sec-akun">
       <div class="card-head"><h3>📚 Akun Pemasukan &amp; Pengeluaran</h3>
         <button class="btn btn-sm btn-primary" id="ak-add">＋ Tambah Akun</button></div>
       <div class="card-pad">
@@ -10508,7 +10519,7 @@ async function pagePengaturan() {
 
     <div id="akun-login" class="mt"></div>
 
-    <div class="grid grid-3 mt">
+    <div class="grid grid-3 mt" id="sec-backup">
       <div class="card card-pad">
         <strong>⬇️ Backup Data</strong>
         <p class="muted" style="margin:8px 0 12px;font-size:12.5px">Unduh seluruh data (santri, kas, iuran) sebagai file JSON.</p>
@@ -10527,7 +10538,7 @@ async function pagePengaturan() {
       </div>
     </div>
 
-    <div class="card mt">
+    <div class="card mt" id="sec-wa">
       <div class="card-head"><h3>🔗 Koneksi WA Bridge</h3><span class="badge belum" id="wa-status">…</span></div>
       <div class="card-pad">
         <p class="hint" style="margin-top:0">Hubungkan ke WA Bridge (Node) agar laporan terkirim ke WhatsApp wali.<br>
@@ -10586,7 +10597,7 @@ async function pagePengaturan() {
       </div>
     </div>
 
-    <div class="card mt">
+    <div class="card mt" id="sec-drive">
       <div class="card-head"><h3>☁️ Arsip Google Drive</h3><span class="badge belum" id="gd-badge">…</span></div>
       <div class="card-pad">
         <p class="hint" style="margin-top:0">Foto bukti transfer, foto nota, tanda tangan penerima &amp; PNG kwitansi disalin ke <strong>folder Google Drive</strong> milik pesantren; file di hosting dipangkas otomatis setelah N hari sehingga hosting tidak membengkak. Cetak, pratinjau &amp; kirim WhatsApp tetap memakai gambar resolusi penuh — bila file lokal sudah dipangkas, server mengambilnya kembali dari Drive. Arsip Drive tidak ikut terhapus saat foto dihapus dari jurnal.</p>
@@ -10622,7 +10633,7 @@ async function pagePengaturan() {
       </div>
     </div>
 
-    <div class="card card-pad mt" style="border-color:#fecaca">
+    <div class="card card-pad mt" id="sec-zona" style="border-color:#fecaca">
       <strong style="color:var(--red)">⚠️ Zona Berbahaya</strong>
       <p class="muted" style="margin:8px 0 12px;font-size:12.5px">Kosongkan <em>seluruh</em> data aplikasi (santri, kas, iuran, kategori). Tindakan ini tidak bisa dibatalkan.</p>
       <button class="btn btn-danger" id="b-reset">🗑️ Kosongkan Semua Data</button>
@@ -11171,6 +11182,32 @@ async function pagePengaturan() {
     try { const r = await API.post('/api/reset'); toast(r.pesan); loadHeader(); refreshSaldo(); pagePengaturan(); }
     catch (e) { toast(e.message, 'error'); }
   };
+
+  /* --- submenu Pengaturan: tombol lompat ke tiap bagian (lengket di bawah topbar)
+         + sorot tombol bagian yang sedang lewat di layar (scrollspy) --- */
+  const setNav = $('#set-nav');
+  if (setNav) {
+    const topH = $('.topbar') ? $('.topbar').offsetHeight : 0;
+    setNav.style.top = topH + 'px';
+    const item = [...setNav.querySelectorAll('.tab')]
+      .map(b => ({ b, el: document.getElementById(b.dataset.sec) })).filter(x => x.el);
+    const offset = () => topH + setNav.offsetHeight + 10;
+    setNav.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+      const el = document.getElementById(b.dataset.sec); if (!el) return;
+      window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - offset()), behavior: 'smooth' });
+    });
+    const spy = () => {
+      if (STATE.page !== 'pengaturan' || !setNav.isConnected) return;
+      const y = offset() + 30;
+      let aktif = item[0];
+      for (const s of item) { if (s.el.getBoundingClientRect().top <= y) aktif = s; }
+      item.forEach(s => s.b.classList.toggle('on', s === aktif));
+    };
+    if (window.__setNav) window.removeEventListener('scroll', window.__setNav);
+    window.__setNav = spy;
+    window.addEventListener('scroll', spy, { passive: true });
+    spy();
+  }
 
   pageAkun();
 }

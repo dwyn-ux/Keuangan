@@ -484,6 +484,15 @@ canvas.chart { width: 100%; display: block; }
 .tab:hover { border-color: var(--green-500); color: var(--gold); }
 .tab.on { background: var(--gold); border-color: var(--gold); color: #fff; }
 
+/* submenu Pengaturan — deretan tombol lompat per bagian, lengket di bawah topbar.
+   Selector .tabs.set-nav (bukan .set-nav saja) supaya menang atas .tabs { position:relative } */
+.tabs.set-nav {
+  position: sticky; top: 0; z-index: 15;
+  border-radius: var(--radius); border-bottom: 1px solid var(--border);
+  margin-bottom: 14px; box-shadow: 0 6px 16px rgba(0, 0, 0, .18);
+}
+.tabs.set-nav .tab { flex: none; }
+
 /* ---------------- ALUR 3 LANGKAH GAJI: Data Guru → Jenis Insentif → Rekap ---------------- */
 .tab-step {
   display: inline-flex; align-items: center; justify-content: center;
