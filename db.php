@@ -1412,6 +1412,52 @@ function tagihan_status(array $db, array $tagihan): string {
     return 'sebagian';
 }
 
+/** Jadwal angsur sebuah tagihan dari record kepulangan: [{tanggal, nominal}] urut tanggal.
+ *  Entri format lama (string tanggal tanpa nominal) tidak dipakai perhitungan bulanan. */
+function kepulangan_angsur_plan(array $db, string $tagihanId): array {
+    if ($tagihanId === '') { return []; }
+    foreach (($db['kepulangan'] ?? []) as $rec) {
+        if (!is_array($rec['angsur'] ?? null)) { continue; }
+        $list = $rec['angsur'][$tagihanId] ?? null;
+        if (!is_array($list)) { continue; }
+        $plan = [];
+        foreach ($list as $e) {
+            if (!is_array($e)) { continue; }                 // entri lama (string) — tanpa nominal
+            $tgl = trim((string)($e['tanggal'] ?? ''));
+            $nom = (float)($e['nominal'] ?? 0);
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $tgl) && $nom > 0) {
+                $plan[] = ['tanggal' => $tgl, 'nominal' => $nom];
+            }
+        }
+        if ($plan) {
+            usort($plan, function ($a, $b) { return strcmp($a['tanggal'], $b['tanggal']); });
+            return $plan;
+        }
+    }
+    return [];
+}
+
+/** Sisa tagihan untuk DITAMPILKAN — bila tagihan punya jadwal angsur, tampilkan
+ *  nominal angsuran BULAN BERJALAN (bukan total sisa). Aturan:
+ *  - tanpa jadwal / nominal cicilan tidak lengkap → sisa riil (perilaku lama)
+ *  - jadwal ada → (total angsuran s/d akhir bulan berjalan − total bayar),
+ *    dibatasi [0, sisa]; bila hasilnya ≤ 0 (sudah bayar di muka / jadwal masih
+ *    masa depan) → sisa riil */
+function tagihan_tampil_sisa(array $db, array $tagihan): float {
+    $sisa = tagihan_sisa($db, $tagihan);
+    if ($sisa <= 0) { return 0.0; }
+    $plan = kepulangan_angsur_plan($db, (string)($tagihan['id'] ?? ''));
+    if (!$plan) { return $sisa; }
+    $bulan = substr(date('Y-m-d'), 0, 7);
+    $jatuh = 0.0;
+    foreach ($plan as $a) {
+        if (substr($a['tanggal'], 0, 7) <= $bulan) { $jatuh += $a['nominal']; }
+    }
+    $bayar  = (float)$tagihan['nominal'] - $sisa;
+    $tampil = $jatuh - $bayar;
+    return $tampil > 0.01 ? min($tampil, $sisa) : $sisa;
+}
+
 function kategori_map(array $db): array {
     $m = [];
     foreach ($db['kategori'] as $k) { $m[$k['id']] = $k; }
@@ -1443,6 +1489,7 @@ function ringkas_tagihan(array $db, array $t): array {
         'jenis'       => $j ? $j['nama'] : '-',
         'total_bayar' => $totalBayar,
         'sisa'        => $sisa,
+        'tampil_sisa' => tagihan_tampil_sisa($db, $t),
         'status'      => tagihan_status($db, $t),
         'riwayat'     => $riwayat,
     ]);

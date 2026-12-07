@@ -65,6 +65,12 @@ const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
 
 const fmt = (n) => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/** Sisa untuk DITAMPILKAN — bila tagihan punya jadwal angsur, server mengirim
+    tampil_sisa = nominal angsuran bulan berjalan (bukan total sisa). */
+const tampilSisa = (t) => {
+  const v = t && t.tampil_sisa !== undefined && t.tampil_sisa !== null ? Number(t.tampil_sisa) : NaN;
+  return Number.isFinite(v) ? v : (Number(t && t.sisa) || 0);
+};
 /* Tanggal acuan tahun aktif (dari server: p=tahun) — form & chip memakai tanggal ini
    supaya default tanggal ikut tahun aktif, bukan tanggal browser. */
 let TGL_ACUAN = '';
@@ -1059,8 +1065,9 @@ function keranjangSimpan() {
     if (!JCUR || (!JPILIH.size && !JKASKUS.length)) { localStorage.removeItem(KER_KEY); return null; }
     const items = JTAGIHAN.filter(t => JPILIH.has(t.id)).map(t => ({
       id: t.id, label: `${t.jenis} • ${periodeLabel(t.periode)}`, sisa: Number(t.sisa) || 0,
-      /* nominal hasil edit manual (cicil) ikut disimpan di draf — null bila memakai sisa */
-      nom: (JNOM_OVR[t.id] !== undefined && Number(JNOM_OVR[t.id]) > 0 && Number(JNOM_OVR[t.id]) < (Number(t.sisa) || 0))
+      tampil: tampilSisa(t),
+      /* nominal hasil edit manual (cicil) ikut disimpan di draf — null bila memakai nilai tampil */
+      nom: (JNOM_OVR[t.id] !== undefined && Number(JNOM_OVR[t.id]) > 0 && Number(JNOM_OVR[t.id]) <= (Number(t.sisa) || 0))
         ? Number(JNOM_OVR[t.id]) : null
     }));
     const kaskus = JKASKUS.filter(x => x && x.akun && Number(x.nominal) > 0)
@@ -1499,11 +1506,13 @@ async function pageJurnal() {
     buktiTampilTransfer();
     const boxEl  = $('#j-tagihan-box');
     const listEl = $('#j-tagihan-list');
-    /* nominal efektif satu tagihan di keranjang: hasil edit manual (JNOM_OVR) bila valid, else sisa */
+    /* nominal efektif satu tagihan di keranjang: hasil edit manual (JNOM_OVR) bila valid,
+       else nilai tampil (angsuran bulan berjalan) — batas maks tetap sisa riil */
     const nomTagihan = (t) => {
       const sisa = Number(t.sisa) || 0;
+      const dasar = tampilSisa(t) || sisa;
       const o = Number(JNOM_OVR[t.id]);
-      if (JNOM_OVR[t.id] === undefined || !(o > 0)) return sisa;
+      if (JNOM_OVR[t.id] === undefined || !(o > 0)) return dasar;
       return Math.min(o, sisa);
     };
     const totalPilih = () => JTAGIHAN.filter(t => JPILIH.has(t.id)).reduce((a, t) => a + nomTagihan(t), 0);
@@ -1544,9 +1553,13 @@ async function pageJurnal() {
           </div>`).join('');
         const tagHtml = k.items.map(i => {
           const sisa = Number(i.sisa) || 0;
+          const tFresh = JTAGIHAN.find(x => x.id === i.id);
+          const tampil = tFresh ? tampilSisa(tFresh)
+            : (i.tampil !== undefined && i.tampil !== null ? Number(i.tampil) : sisa);
+          const def = tampil > 0 ? tampil : sisa;
           const ovr = (i.nom !== null && i.nom !== undefined && Number(i.nom) > 0) ? Number(i.nom) : null;
-          const val = ovr !== null ? ovr : sisa;
-          const beda = ovr !== null && ovr !== sisa;
+          const val = ovr !== null ? ovr : def;
+          const beda = ovr !== null && ovr !== def;
           return `
           <div class="ker-item${beda ? ' ker-ubah' : ''}">
             <span class="ker-label">${esc(i.label)} <span class="ker-sisa"${beda ? '' : ' hidden'}>sisa ${fmt(sisa)}</span></span>
@@ -1579,6 +1592,7 @@ async function pageJurnal() {
           const tid = inp.dataset.tid;
           const t = JTAGIHAN.find(x => x.id === tid);
           const sisa = t ? (Number(t.sisa) || 0) : 0;
+          const def = t ? (tampilSisa(t) || sisa) : 0;
           const tandai = (beda) => {
             inp.classList.toggle('diubah', beda);
             const item = inp.closest('.ker-item');
@@ -1588,7 +1602,8 @@ async function pageJurnal() {
           };
           const terap = () => {
             const v = Number(inp.value);
-            const ubah = v > 0 && v < sisa;
+            /* simpan sbg override bila berbeda dari nilai tampil & masih dalam sisa riil */
+            const ubah = v > 0 && v <= sisa && v !== def;
             if (ubah) JNOM_OVR[tid] = v; else delete JNOM_OVR[tid];
             tandai(JNOM_OVR[tid] !== undefined);
             keranjangSimpan();     /* draf ikut menyimpan nominal hasil edit */
@@ -1598,9 +1613,9 @@ async function pageJurnal() {
           inp.oninput = terap;
           inp.onchange = terap;
           inp.onblur = () => {
-            /* nilai kosong / nol / > sisa → kembalikan ke sisa tagihan */
+            /* nilai kosong / nol / > sisa → kembalikan ke nilai tampil */
             const v = Number(inp.value);
-            if (!(v > 0) || v > sisa) { inp.value = sisa; delete JNOM_OVR[tid]; tandai(false); keranjangSimpan(); renderTagihan(); perbaruiTotalKer(); }
+            if (!(v > 0) || v > sisa) { inp.value = def; delete JNOM_OVR[tid]; tandai(false); keranjangSimpan(); renderTagihan(); perbaruiTotalKer(); }
           };
         });
       }
@@ -1648,16 +1663,18 @@ async function pageJurnal() {
 
     const renderTagihan = () => {
       const item = (t, nanti) => {
-        /* nominal sudah diedit di keranjang → tampilkan nilai efektif + sisa aslinya dicoret */
+        /* nominal sudah diedit di keranjang → tampilkan nilai efektif + nilai default dicoret;
+           nilai default = angsuran bulan berjalan (tampil_sisa), bukan total sisa */
         const sisa = Number(t.sisa) || 0;
+        const dasar = tampilSisa(t) || sisa;
         const o = Number(JNOM_OVR[t.id]);
-        const ubah = !nanti && JNOM_OVR[t.id] !== undefined && o > 0 && o < sisa;
+        const ubah = !nanti && JNOM_OVR[t.id] !== undefined && o > 0;
         return `
         <label class="tagihan-item${nanti ? ' ti-nanti' : ''}${ubah ? ' ti-cicil' : ''}">
           ${nanti ? '' : `<input type="checkbox" data-tid="${esc(t.id)}" ${JPILIH.has(t.id) ? 'checked' : ''}>`}
           <span class="ti-periode">${periodeLabel(t.periode)}</span>
           <span class="ti-nama">${esc(t.jenis)}${t.status === 'sebagian' ? ' <span class="badge sebagian" style="font-size:10px">Sebagian</span>' : ''}${ubah ? ' <span class="badge" style="font-size:10px;background:#fef9c3;color:#854d0e">Cicil</span>' : ''}${nanti ? ' <span class="badge cuti" style="font-size:10px">Berikutnya</span>' : ''}</span>
-          <span class="ti-nilai">${ubah ? `<s class="ti-sisa">${fmt(sisa)}</s> ${fmt(o)}` : fmt(sisa)}</span>
+          <span class="ti-nilai">${ubah ? `<s class="ti-sisa">${fmt(dasar)}</s> ${fmt(o)}` : fmt(dasar)}</span>
         </label>`;
       };
       if (!JTAGIHAN.length && !JNANTI.length) {
@@ -1901,10 +1918,12 @@ async function pageJurnal() {
         const dipilih = JTAGIHAN.filter(t => JPILIH.has(t.id));
         const kaskus = JKASKUS.map(x => ({ akun: x.akun, nominal: Number(x.nominal) }));
         if (kaskus.some(k => !(k.nominal > 0))) return toast('Nominal kas khusus harus > 0', 'error');
-        /* nominal per tagihan: hasil edit manual (cicil) bila ada, else sisa tagihan */
+        /* nominal per tagihan: hasil edit manual (cicil) bila ada, else nilai tampil
+           (angsuran bulan berjalan) — server menolak melebihi sisa riil */
         const items = dipilih.map(t => {
           const o = Number(JNOM_OVR[t.id]);
-          const nom = (JNOM_OVR[t.id] !== undefined && o > 0) ? Math.min(o, Number(t.sisa) || 0) : (Number(t.sisa) || 0);
+          const sisaT = Number(t.sisa) || 0;
+          const nom = (JNOM_OVR[t.id] !== undefined && o > 0) ? Math.min(o, sisaT) : (tampilSisa(t) || sisaT);
           return { tagihan_id: t.id, nominal: nom };
         });
         if (items.some(i => !(i.nominal > 0))) return toast('Nominal tiap tagihan harus > 0', 'error');
@@ -6896,7 +6915,7 @@ async function pageSuratTagihan() {
             <tr>
               <td class="num">${i + 1}</td>
               <td>${esc(r.label)}</td>
-              <td class="num">Rp ${angkaKw(r.sisa)}</td>
+              <td class="num">Rp ${angkaKw(r.tampil_sisa !== undefined && r.tampil_sisa !== null ? r.tampil_sisa : r.sisa)}</td>
               <td class="ket">${statusTxt(r.status)}</td>
             </tr>`).join('')}
           </tbody>
@@ -7140,7 +7159,7 @@ async function pageIuran() {
               <td>${esc(t.jenis)}</td>
               <td class="num">${fmt(t.nominal)}</td>
               <td class="num pos">${fmt(t.total_bayar)}</td>
-              <td class="num ${t.sisa > 0 ? 'neg' : 'pos'}">${fmt(t.sisa)}</td>
+              <td class="num ${t.sisa > 0 ? 'neg' : 'pos'}">${fmt(tampilSisa(t))}</td>
               <td><span class="badge ${t.status}">${t.status === 'belum' ? 'Belum' : t.status === 'lunas' ? 'Lunas' : 'Sebagian'}</span></td>
               <td class="actions">${t.sisa > 0
                 ? `<button class="btn btn-sm btn-primary" data-bayar="${t.id}">Bayar</button>`
@@ -7301,12 +7320,12 @@ async function formBayar(id) {
       <span class="muted">${esc(t.jenis)} — ${periodeLabel(t.periode)}</span>
       <div class="flex between" style="margin-top:10px">
         <span>Tagihan <strong>${fmt(t.nominal)}</strong></span>
-        <span>Sisa <strong class="neg">${fmt(t.sisa)}</strong></span>
+        <span>Sisa <strong class="neg">${fmt(tampilSisa(t))}</strong></span>
       </div>
     </div>
     <div class="form-grid mt" style="margin-top:16px">
       <div class="field"><label>Tanggal Bayar</label><input type="date" id="b-tgl" value="${today()}"></div>
-      <div class="field"><label>Jumlah (Rp)</label><input type="number" id="b-jml" value="${t.sisa}" min="1" step="1000"></div>
+      <div class="field"><label>Jumlah (Rp)</label><input type="number" id="b-jml" value="${tampilSisa(t) || t.sisa}" min="1" step="1000"></div>
       <div class="field"><label>Metode</label><select id="b-metode">
         <option>Tunai</option><option>Transfer</option><option>QRIS</option><option>Setor ke Bendahara</option>
       </select></div>
@@ -7743,14 +7762,15 @@ async function pageRekap() {
     const nominal = Number(t.nominal) || 0;
     const bayar   = Number(t.total_bayar) || 0;
     const sisa    = Number(t.sisa) || 0;
+    const tampil  = tampilSisa(t);        /* sel matriks: angsuran bulan berjalan bila ada jadwal */
     totTagihan += nominal; totBayar += bayar; totSisa += sisa;
     const k = t.santri_id + '|' + t.jenis_id;
     if (!agg[k]) agg[k] = { bayar: 0, sisa: 0 };
-    agg[k].bayar += bayar; agg[k].sisa += sisa;
+    agg[k].bayar += bayar; agg[k].sisa += tampil;
     if (!colTot[t.jenis_id]) colTot[t.jenis_id] = { bayar: 0, sisa: 0 };
-    colTot[t.jenis_id].bayar += bayar; colTot[t.jenis_id].sisa += sisa;
+    colTot[t.jenis_id].bayar += bayar; colTot[t.jenis_id].sisa += tampil;
     if (!rowMap[t.santri_id]) rowMap[t.santri_id] = { bayar: 0, sisa: 0 };
-    rowMap[t.santri_id].bayar += bayar; rowMap[t.santri_id].sisa += sisa;
+    rowMap[t.santri_id].bayar += bayar; rowMap[t.santri_id].sisa += tampil;
   });
 
   const adaTagihan = (id) => tags.some(t => t.santri_id === id);
@@ -11597,7 +11617,7 @@ function waliBarisTagihan(r, bisaKlik) {
       <span class="muted">${esc(r.periode)}${(r.dibayar || 0) > 0 ? ' · dibayar ' + fmt(r.dibayar) : ''}</span>
     </div>
     <div class="wali-row-kanan">
-      <strong class="${r.sisa > 0 ? 'merah' : 'hijau'}">${r.sisa > 0 ? fmt(r.sisa) : 'Lunas'}</strong>
+      <strong class="${r.sisa > 0 ? 'merah' : 'hijau'}">${r.sisa > 0 ? fmt(tampilSisa(r)) : 'Lunas'}</strong>
       <span class="badge ${esc(r.status)}">${esc(r.status)}</span>
     </div>
   </div>`;
@@ -11793,7 +11813,7 @@ function kartuKepulanganHTML(d) {
     const plan = r.rencana ? 'Rencana ' + tglLabel(r.rencana)
       : (r.angsur || []).length ? 'Angsur ' + r.angsur.length + '× — ' + r.angsur.map(tglLabel).join(', ')
       : '—';
-    return `<tr><td>${esc(r.label)}</td><td>${esc(r.periode)}</td><td class="num">${fmt(r.sisa)}</td><td>${esc(plan)}</td></tr>`;
+    return `<tr><td>${esc(r.label)}</td><td>${esc(r.periode)}</td><td class="num">${fmt(tampilSisa(r))}</td><td>${esc(plan)}</td></tr>`;
   }).join('');
   return `
   <div class="kk-kartu" id="kk-kartu">
@@ -11823,11 +11843,24 @@ function kartuKepulanganHTML(d) {
     </table>` : `<div class="kk-lunas-notice">✔ SELURUH TAGIHAN SUDAH LUNAS</div>`}
     ${d.kesanggupan ? `<div class="kk-kes"><strong>Surat Kesanggupan</strong> — batas ${tglPanjang(d.kesanggupan.batas)}${d.kesanggupan.catatan ? `<br>${esc(d.kesanggupan.catatan)}` : ''}</div>` : ''}
     <div class="kk-ttd">
-      <span>${esc(p.kota || 'Ngawen')}, ${tglPanjang(d.hari_ini)}</span>
-      <div class="kk-ttd-blok">
-        ${p.ttd_bendahara ? `<img class="kk-ttd-img" src="${esc(p.ttd_bendahara)}" alt="">` : '<div class="kk-ttd-ruang"></div>'}
-        <strong>Bendahara</strong>
-        <span>${esc(p.bendahara || '')}</span>
+      <div class="kk-ttd-kiri">
+        <span class="kk-ttd-kecil">Mengetahui,</span>
+        <div class="kk-ttd-blok">
+          <div class="kk-ttd-cap">
+            ${p.cap ? `<img class="kk-cap" src="${esc(p.cap)}" alt="">` : ''}
+            ${p.ttd_mudir ? `<img class="kk-ttd-img" src="${esc(p.ttd_mudir)}" alt="">` : '<div class="kk-ttd-ruang"></div>'}
+          </div>
+          <strong>Mudir</strong>
+          <span>${esc(p.mudir || '')}</span>
+        </div>
+      </div>
+      <div class="kk-ttd-kanan">
+        <span>${esc(p.kota || 'Ngawen')}, ${tglPanjang(d.hari_ini)}</span>
+        <div class="kk-ttd-blok">
+          ${p.ttd_bendahara ? `<img class="kk-ttd-img" src="${esc(p.ttd_bendahara)}" alt="">` : '<div class="kk-ttd-ruang"></div>'}
+          <strong>Bendahara</strong>
+          <span>${esc(p.bendahara || '')}</span>
+        </div>
       </div>
     </div>
   </div>`;
@@ -11848,39 +11881,55 @@ async function kkCetak() {
 
 function waliBarisKepulangan(r) {
   const id = esc(r.id);
+  const tanpaAksi = !r.id;   // baris sintetis Tagihan Lain (utang saldo kas) — tanpa tombol aksi
   const ada = !!(r.rencana || (r.angsur || []).length);
   const plan = r.rencana
     ? `<span class="chip">📅 Rencana ${tglLabel(r.rencana)}</span>`
     : (r.angsur || []).length
       ? `<span class="chip">✂ Angsur ${r.angsur.length}×: ${r.angsur.map(tglLabel).join(' · ')}</span>${r.angsur_lewat ? ' <span class="badge belum">⏱ Lewat batas</span>' : ''}`
+      : tanpaAksi ? `<span class="chip">💳 Utang saldo Tagihan Lain</span>`
       : `<span class="chip">Belum ada rencana</span>`;
+  /* baris form angsur: tanggal + nominal — nominal tersimpan (0 = entri lama) →
+     diisi rata dari sisa supaya jumlahnya pas dengan sisa tagihan */
+  const entri = (r.per_angsur && r.per_angsur.length) ? r.per_angsur
+    : (r.angsur || []).map(t => ({ tanggal: t, nominal: 0 }));
+  const nE = entri.length;
+  const sisaE = Number(r.sisa) || 0;
+  const perE = nE ? Math.floor(sisaE / nE) : 0;
+  const nilaiE = (i, nm) => (nm > 0 ? nm : (nE ? (i === nE - 1 ? Math.round(sisaE - perE * (nE - 1)) : perE) : ''));
   return `
   <div class="wali-kk-baris">
     <div class="wali-kk-info">
       <strong>${esc(r.label)}</strong>
-      <span class="muted">${esc(r.periode)} · ${esc(r.jenis)} · sisa ${fmt(r.sisa)}</span>
+      <span class="muted">${esc(r.periode)} · ${esc(r.jenis)} · sisa ${fmt(tampilSisa(r))}</span>
       <div class="wali-kk-plan">${plan}</div>
       <div class="kk-form" id="kk-f-rencana-${id}" hidden>
         <input type="date" data-inp-rencana="${id}" value="${esc(r.rencana || '')}">
         <button class="btn btn-sm btn-primary" data-simpan-rencana="${id}">Simpan Rencana</button>
       </div>
       ${r.angsur_able ? `
-      <div class="kk-form" id="kk-f-angsur-${id}" hidden>
+      <div class="kk-form kk-form-angsur" id="kk-f-angsur-${id}" hidden>
         <div class="flex" style="gap:6px;align-items:center;flex-wrap:wrap">
           <span class="muted" style="font-size:12px">Jumlah cicilan</span>
-          <input type="number" min="1" max="36" value="${(r.angsur || []).length || 3}" data-jml="${id}" style="width:64px">
+          <input type="number" min="1" max="36" value="${nE || 3}" data-jml="${id}" style="width:64px">
           <button class="btn btn-sm" data-buat-tgl="${id}">Buat Tanggal</button>
         </div>
         <div class="kk-tgl-list" data-tgl-list="${id}">
-          ${(r.angsur || []).map(t => `<input type="date" value="${esc(t)}">`).join('')}
+          ${entri.map((a, i) => `
+          <div class="kk-angsur-baris">
+            <input type="date" data-atgl value="${esc(a.tanggal || '')}">
+            <input type="number" min="1" step="any" data-anom value="${nilaiE(i, Number(a.nominal) || 0)}" placeholder="Nominal">
+          </div>`).join('')}
         </div>
+        <div class="kk-angsur-total muted" data-total="${id}"></div>
         <button class="btn btn-sm btn-primary" data-simpan-angsur="${id}" style="margin-top:6px">Simpan Angsur</button>
       </div>` : ''}
     </div>
     <div class="wali-kk-aksi">
+      ${tanpaAksi ? '' : `
       <button class="btn btn-sm" data-toggle-rencana="${id}">📅 Rencana</button>
       ${r.angsur_able ? `<button class="btn btn-sm" data-toggle-angsur="${id}">✂ Angsur</button>` : ''}
-      ${ada ? `<button class="btn btn-sm btn-danger" data-hapus-plan="${id}">✕ Hapus</button>` : ''}
+      ${ada ? `<button class="btn btn-sm btn-danger" data-hapus-plan="${id}">✕ Hapus</button>` : ''}`}
     </div>
   </div>`;
 }
@@ -11967,6 +12016,7 @@ async function waliKepulangan() {
     const fr = $('#kk-f-rencana-' + id, c);
     if (fr) fr.hidden = true;
     f.hidden = !f.hidden;
+    if (!f.hidden) { pasangInputAngsur(id); updTotalAngsur(id); }
   });
   $$('[data-simpan-rencana]', c).forEach(b => b.onclick = async () => {
     const id = b.dataset.simpanRencana;
@@ -11976,17 +12026,53 @@ async function waliKepulangan() {
     const ok = await kirim({ act: 'rencana', tagihan_id: id, tanggal: v });
     if (!ok) b.disabled = false;
   });
+  /* baca baris form angsur (tanggal + nominal) & indikator jumlah total vs sisa */
+  const barisAngsur = (id) => $$(`[data-tgl-list="${id}"] .kk-angsur-baris`, c).map(row => ({
+    tanggal: ($('[data-atgl]', row) || {}).value || '',
+    nominal: Number(($('[data-anom]', row) || {}).value || 0),
+  }));
+  const updTotalAngsur = (id) => {
+    const box = $(`[data-total="${id}"]`, c);
+    if (!box) return;
+    const r = belum.find(x => x.id === id);
+    const sisaR = r ? Number(r.sisa) || 0 : 0;
+    const baris = barisAngsur(id);
+    if (!baris.length) { box.textContent = ''; return; }
+    const total = baris.reduce((a, x) => a + (x.nominal > 0 ? x.nominal : 0), 0);
+    const pas = Math.abs(total - sisaR) <= 0.5;
+    box.innerHTML = `Total <strong>${fmt(total)}</strong> / sisa ${fmt(sisaR)} ${pas ? '✔' : '— nominal harus pas dengan sisa'}`;
+    box.classList.toggle('merah', !pas);
+  };
+  const pasangInputAngsur = (id) => {
+    $$(`[data-tgl-list="${id}"] input`, c).forEach(inp => inp.oninput = () => updTotalAngsur(id));
+  };
   $$('[data-buat-tgl]', c).forEach(b => b.onclick = () => {
     const id = b.dataset.buatTgl;
     const n = Math.min(36, Math.max(1, Number($(`[data-jml="${id}"]`, c).value) || 3));
-    $(`[data-tgl-list="${id}"]`, c).innerHTML = Array.from({ length: n }, () => '<input type="date">').join('');
+    const r = belum.find(x => x.id === id);
+    const sisaR = r ? Number(r.sisa) || 0 : 0;
+    const per = Math.floor(sisaR / n);
+    $(`[data-tgl-list="${id}"]`, c).innerHTML = Array.from({ length: n }, (_, i) => {
+      const nm = i === n - 1 ? Math.round(sisaR - per * (n - 1)) : per;
+      return `<div class="kk-angsur-baris"><input type="date" data-atgl>` +
+        `<input type="number" min="1" step="any" data-anom value="${nm > 0 ? nm : ''}" placeholder="Nominal"></div>`;
+    }).join('');
+    pasangInputAngsur(id);
+    updTotalAngsur(id);
   });
   $$('[data-simpan-angsur]', c).forEach(b => b.onclick = async () => {
     const id = b.dataset.simpanAngsur;
-    const tgl = $$(`[data-tgl-list="${id}"] input`, c).map(i => i.value).filter(Boolean);
-    if (!tgl.length) return toast('Isi tanggal angsuran dulu — klik "Buat Tanggal"', 'error');
+    const baris = barisAngsur(id).filter(x => x.tanggal);
+    if (!baris.length) return toast('Isi tanggal angsuran dulu — klik "Buat Tanggal"', 'error');
+    if (baris.some(x => !(x.nominal > 0))) return toast('Nominal tiap angsuran wajib diisi', 'error');
+    const total = baris.reduce((a, x) => a + x.nominal, 0);
+    const r = belum.find(x => x.id === id);
+    const sisaR = r ? Number(r.sisa) || 0 : 0;
+    if (Math.abs(total - sisaR) > 0.5) {
+      return toast(`Total nominal (${fmt(total)}) harus sama dengan sisa tagihan (${fmt(sisaR)})`, 'error');
+    }
     b.disabled = true;
-    const ok = await kirim({ act: 'angsur', tagihan_id: id, tanggal: tgl });
+    const ok = await kirim({ act: 'angsur', tagihan_id: id, angsur: baris });
     if (!ok) b.disabled = false;
   });
   $$('[data-hapus-plan]', c).forEach(b => b.onclick = async () => {

@@ -1077,6 +1077,7 @@ function wali_tagihan_row(array $db, array $t, bool $riwayat = false): array {
         'nominal' => $nom,
         'dibayar' => $nom - $sisa,
         'sisa'    => $sisa,
+        'tampil_sisa' => tagihan_tampil_sisa($db, $t),
         'status'  => tagihan_status($db, $t),
     ];
     if ($riwayat) {
@@ -1099,8 +1100,10 @@ function wali_tagihan_row(array $db, array $t, bool $riwayat = false): array {
 /* =========================================================
  * KARTU KEPULANGAN — rencana bayar/janji wali + angsur & surat kesanggupan
  * Data PER TAHUN (kunci 'kepulangan'): array record per santri
- *   {santri_id, rencana:{tagihan_id:YYYY-MM-DD}, angsur:{tagihan_id:[…]},
+ *   {santri_id, rencana:{tagihan_id:YYYY-MM-DD},
+ *    angsur:{tagihan_id:[{tanggal:YYYY-MM-DD, nominal:…}]},   // entri lama: string tanggal
  *    kesanggupan:{batas,catatan,dibuat}|null, diubah}
+ * Nominal tiap cicilan wajib menjumlah SAMA dengan sisa tagihan saat disimpan.
  * Acuan: pengaturan.tanggal_kepulangan (global YYYY-MM-DD; '' = tanpa batas)
  * ========================================================= */
 
@@ -1166,19 +1169,31 @@ function kepulangan_eval(array $db, string $sid): array {
         if ((string)($t['santri_id'] ?? '') !== $sid) { continue; }
         $r   = wali_tagihan_row($db, $t);
         $id  = $r['id'];
+        $jnT = find_by_id($db['jenis_tagihan'], (string)($t['jenis_id'] ?? ''));
+        $r['_tl'] = $jnT && ((string)($jnT['key'] ?? '') === 'tagihan_lain'
+                            || strtolower((string)($jnT['nama'] ?? '')) === 'tagihan lain');
         $r['rencana']     = isset($rencana[$id]) ? (string)$rencana[$id] : null;
-        $angsurId = (isset($angsur[$id]) && is_array($angsur[$id]))
-            ? array_values(array_map('strval', $angsur[$id])) : [];
-        sort($angsurId);
-        $r['angsur']      = $angsurId ?: null;
+        /* angsur: entri lama = string tanggal; entri baru = {tanggal, nominal} */
+        $per = [];
+        if (isset($angsur[$id]) && is_array($angsur[$id])) {
+            foreach ($angsur[$id] as $eA) {
+                if (is_array($eA)) {
+                    $tgA = trim((string)($eA['tanggal'] ?? ''));
+                    $nmA = (float)($eA['nominal'] ?? 0);
+                } else {
+                    $tgA = trim((string)$eA); $nmA = 0.0;
+                }
+                if ($tgA === '') { continue; }
+                $per[] = ['tanggal' => $tgA, 'nominal' => $nmA,
+                          'lewat' => kepulangan_cek_tgl($tgA) && $tgA < $hariIni];
+            }
+        }
+        usort($per, function ($a, $b) { return strcmp($a['tanggal'], $b['tanggal']); });
+        $r['angsur']      = $per ? array_column($per, 'tanggal') : null;
         $r['angsur_able'] = kepulangan_boleh_angsur($r['jenis']);
         /* tanggal angsuran yang SUDAH lewat — daftar "muncul" sbg tagihan lewat batas */
-        $lewat = false; $per = [];
-        foreach ($angsurId as $tgA) {
-            $l = kepulangan_cek_tgl($tgA) && $tgA < $hariIni;
-            $lewat = $lewat || $l;
-            $per[] = ['tanggal' => $tgA, 'lewat' => $l];
-        }
+        $lewat = false;
+        foreach ($per as $pA) { $lewat = $lewat || $pA['lewat']; }
         $r['angsur_lewat'] = $lewat;
         $r['per_angsur']   = $per;
         $nomTotal   += $r['nominal'];
@@ -1186,6 +1201,59 @@ function kepulangan_eval(array $db, string $sid): array {
         if ($r['sisa'] > 0) { $lunas = false; $sisaTotal += $r['sisa']; $jumlahBelum++; }
         $rows[] = $r;
     }
+
+    /* Tagihan Lain dari saldo kas MINUS = utang wali — tampil sbg tagihan BELUM
+       lunas di kartu ini. Bila baris TL ada → dipatok ke utang (sisa = utang);
+       bila tidak ada → baris sintetis ditambahkan (id='' → tanpa tombol aksi). */
+    $namaSan = '';
+    $rawSan  = find_by_id($db['santri'], $sid);
+    if ($rawSan) { $namaSan = (string)($rawSan['nama'] ?? ''); }
+    $saldoTl = saldo_kas_khusus_santri($db, 'Tagihan Lain-lain', $sid, $namaSan);
+    $utangTl = $saldoTl < -0.01 ? abs($saldoTl) : 0.0;
+    if ($utangTl > 0) {
+        $tlIdx = null;
+        foreach ($rows as $iT => $rT) { if (!empty($rT['_tl'])) { $tlIdx = $iT; break; } }
+        if ($tlIdx !== null) {
+            $rT = $rows[$tlIdx];
+            if ($utangTl > $rT['sisa'] + 0.01) {
+                $lama           = $rT['sisa'];
+                $rT['nominal']  = $rT['dibayar'] + $utangTl;
+                $rT['sisa']     = $utangTl;
+                $rT['status']   = $rT['dibayar'] <= 0 ? 'belum' : 'sebagian';
+                $rows[$tlIdx]   = $rT;
+                $sisaTotal     += $utangTl - $lama;
+                if ($lama <= 0) { $jumlahBelum++; }
+                $lunas = false;
+            }
+        } else {
+            $jnTl = null;
+            foreach (($db['jenis_tagihan'] ?? []) as $jX) {
+                if ((string)($jX['key'] ?? '') === 'tagihan_lain'
+                    || strtolower((string)($jX['nama'] ?? '')) === 'tagihan lain') { $jnTl = $jX; break; }
+            }
+            $rows[] = [
+                'id'          => '',
+                'periode'     => db_periode_sekarang($db),
+                'label'       => $jnTl ? (string)$jnTl['nama'] : 'Tagihan Lain',
+                'jenis'       => $jnTl ? (string)$jnTl['nama'] : 'Tagihan Lain',
+                'nominal'     => $utangTl,
+                'dibayar'     => 0.0,
+                'sisa'        => $utangTl,
+                'status'      => 'belum',
+                'rencana'     => null,
+                'angsur'      => null,
+                'angsur_able' => false,
+                'angsur_lewat' => false,
+                'per_angsur'  => [],
+            ];
+            $nomTotal   += $utangTl;
+            $sisaTotal  += $utangTl;
+            $jumlahBelum++;
+            $lunas = false;
+        }
+    }
+    foreach ($rows as $iR => $rR) { unset($rows[$iR]['_tl']); }
+
     usort($rows, function ($a, $b) {
         $c = strcmp($b['periode'], $a['periode']);
         return $c !== 0 ? $c : strcmp($a['label'], $b['label']);
@@ -1193,7 +1261,7 @@ function kepulangan_eval(array $db, string $sid): array {
 
     $rencanaOk = true;
     foreach ($rows as $r) {
-        if ($r['sisa'] <= 0) { continue; }
+        if ($r['sisa'] <= 0 || $r['id'] === '') { continue; }   // baris sintetis TL tanpa id — tanpa rencana
         if (!$r['rencana'] && !$r['angsur']) { $rencanaOk = false; break; }
     }
     $terkunci = !$lunas && $tg !== '' && $hariIni > $tg;
@@ -1226,6 +1294,9 @@ function kepulangan_profil(array $db): array {
         'logo_teks'      => (string)($p['logo_teks'] ?? 'PP'),
         'bendahara'      => (string)($p['nama_bendahara'] ?? ''),
         'ttd_bendahara'  => gambar_v((string)($p['ttd_bendahara'] ?? '')),
+        'mudir'          => (string)($p['nama_mudir'] ?? ''),
+        'ttd_mudir'      => gambar_v((string)($p['ttd_mudir'] ?? '')),
+        'cap'            => gambar_v((string)($p['cap'] ?? '')),
         'tahun_ajaran'   => (string)($p['tahun_ajaran'] ?? ''),
     ];
 }
@@ -1349,7 +1420,18 @@ if ($p === 'wali') {
         $perluTagihan = in_array($actK, ['rencana', 'hapus-rencana', 'angsur', 'hapus-angsur'], true);
         if ($perluTagihan) {
             if (!$tagK || (string)($tagK['santri_id'] ?? '') !== $sidW) { fail('Tagihan tidak ditemukan', 404); }
-            if (tagihan_sisa($db, $tagK) <= 0) { fail('Tagihan sudah lunas — tidak perlu rencana/angsur', 400); }
+            if (tagihan_sisa($db, $tagK) <= 0) {
+                /* Tagihan Lain dengan saldo kas MINUS tetap boleh direncanakan —
+                   utangnya tampil sbg tagihan belum lunas di kartu walau baris
+                   tagihannya sudah "lunas" (sinkron saldo belum jalan) */
+                $jnG    = find_by_id($db['jenis_tagihan'], (string)($tagK['jenis_id'] ?? ''));
+                $isTlG  = $jnG && ((string)($jnG['key'] ?? '') === 'tagihan_lain'
+                                || strtolower((string)($jnG['nama'] ?? '')) === 'tagihan lain');
+                $saldoG = $isTlG ? saldo_kas_khusus_santri($db, 'Tagihan Lain-lain', $sidW, $namaW) : 0.0;
+                if (!($isTlG && $saldoG < -0.01)) {
+                    fail('Tagihan sudah lunas — tidak perlu rencana/angsur', 400);
+                }
+            }
         }
 
         $simpan = function () use (&$db, $sidW, &$recK) {
@@ -1374,12 +1456,46 @@ if ($p === 'wali') {
             if (!kepulangan_boleh_angsur($jnK ? (string)$jnK['nama'] : '')) {
                 fail('Angsur hanya untuk tagihan: Administrasi Awal, Wakaf, Daftar Ulang, Bimbel', 400);
             }
-            $tgls = is_array($body['tanggal'] ?? null) ? $body['tanggal'] : [];
-            $tgls = array_values(array_unique(array_filter(array_map(function ($x) { return trim((string)$x); }, $tgls), function ($x) { return $x !== ''; })));
-            if (!$tgls || count($tgls) > 36) { fail('Isi tanggal angsuran (1–36 tanggal)', 400); }
-            foreach ($tgls as $i => $tgA) { $tgls[$i] = kepulangan_cek_setelah($db, $tgA, 'Tanggal angsuran ke-' . ($i + 1)); }
-            sort($tgls);
-            $recK['angsur'][$tagIdK] = $tgls;
+            $sisaK  = tagihan_sisa($db, $tagK);
+            $barisK = [];
+            if (is_array($body['angsur'] ?? null) && $body['angsur']) {
+                /* format baru: [{tanggal, nominal}] — jumlah nominal wajib = sisa tagihan */
+                foreach ($body['angsur'] as $iK => $eK) {
+                    if (!is_array($eK)) { fail('Data angsuran tidak valid', 400); }
+                    $tgK = trim((string)($eK['tanggal'] ?? ''));
+                    $nmK = (float)($eK['nominal'] ?? 0);
+                    if ($tgK === '' && $nmK <= 0) { continue; }          // baris kosong diabaikan
+                    if ($nmK <= 0) { fail('Nominal angsuran ke-' . ($iK + 1) . ' harus lebih dari 0', 400); }
+                    $barisK[] = ['tanggal' => $tgK, 'nominal' => $nmK];
+                }
+            } elseif (is_array($body['tanggal'] ?? null)) {
+                /* format lama: daftar tanggal saja — nominal dibagi rata dari sisa tagihan */
+                $tglsK = array_values(array_unique(array_filter(array_map(function ($x) { return trim((string)$x); }, $body['tanggal']), function ($x) { return $x !== ''; })));
+                $nK = count($tglsK);
+                if ($nK > 36) { fail('Maksimal 36 angsuran', 400); }
+                $perK = $nK > 0 ? $sisaK / $nK : 0.0;
+                $sumK = 0.0;
+                foreach ($tglsK as $iK => $tgK) {
+                    $nmK = ($iK === $nK - 1) ? round($sisaK - $sumK, 2) : round($perK, 2);
+                    if ($iK !== $nK - 1) { $sumK += $nmK; }
+                    $barisK[] = ['tanggal' => $tgK, 'nominal' => $nmK];
+                }
+            }
+            if (!$barisK || count($barisK) > 36) { fail('Isi angsuran (1–36 baris: tanggal + nominal)', 400); }
+            $tglSeenK = [];
+            foreach ($barisK as $iK => $bK) {
+                $bK['tanggal'] = kepulangan_cek_setelah($db, $bK['tanggal'], 'Tanggal angsuran ke-' . ($iK + 1));
+                if (isset($tglSeenK[$bK['tanggal']])) { fail('Tanggal angsuran tidak boleh kembar (' . $bK['tanggal'] . ')', 400); }
+                $tglSeenK[$bK['tanggal']] = true;
+                $barisK[$iK] = $bK;
+            }
+            $totalK = 0.0;
+            foreach ($barisK as $bK) { $totalK += $bK['nominal']; }
+            if (abs($totalK - $sisaK) > 0.5) {
+                fail('Total nominal angsuran (' . rupiah($totalK) . ') harus sama dengan sisa tagihan (' . rupiah($sisaK) . ')', 400);
+            }
+            usort($barisK, function ($a, $b) { return strcmp($a['tanggal'], $b['tanggal']); });
+            $recK['angsur'][$tagIdK] = $barisK;
             unset($recK['rencana'][$tagIdK]);          // angsur menggantikan rencana tunggal
             $simpan();
             out(kepulangan_payload($db, $sW, $sidW));
@@ -5650,6 +5766,7 @@ if ($p === 'surat-tagihan') {
                 'nominal'   => (float)($t['nominal'] ?? 0),
                 'dibayar'   => $dibayar,
                 'sisa'      => $sisa,
+                'tampil_sisa' => tagihan_tampil_sisa($db, $t),
                 'status'    => $dibayar <= 0 ? 'belum' : ($dibayar >= (float)$t['nominal'] ? 'lunas' : 'sebagian'),
             ];
             if (($jn && strtolower((string)($jn['key'] ?? '')) === 'tagihan_lain')
@@ -5673,6 +5790,7 @@ if ($p === 'surat-tagihan') {
                     'nominal' => $utangTl,
                     'dibayar' => 0.0,
                     'sisa'    => $utangTl,
+                    'tampil_sisa' => $utangTl,
                     'status'  => 'belum',
                 ];
             }
@@ -5681,7 +5799,8 @@ if ($p === 'surat-tagihan') {
             $c = strcmp($a['periode'], $b['periode']);
             return $c !== 0 ? $c : strcmp($a['label'], $b['label']);
         });
-        $total = array_sum(array_column($rows, 'sisa'));
+        /* total = jumlah yang HARUS dibayarkan sekarang (nominal angsuran bulan berjalan bila ada jadwal) */
+        $total = array_sum(array_column($rows, 'tampil_sisa'));
 
         out([
             'santri' => [
