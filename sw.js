@@ -36,10 +36,13 @@ self.addEventListener('fetch', (e) => {
   /* data privat: selalu lewat jaringan, jangan simpan di cache */
   if (url.pathname.endsWith('api.php') || url.pathname.includes('/api/')) return;
 
-  /* navigasi (buka aplikasi): network-first, fallback cache saat offline */
+  /* navigasi (buka aplikasi): network-first, fallback cache saat offline.
+     cache:'no-store' — JANGAN pakai HTTP cache browser: setelah git pull /
+     tombol ⟳, index.html selalu diambil segar dari server (bila hosting tidak
+     mengirim header .htaccess, cache heuristik browser tetap tidak dipakai). */
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put('index.html', copy)).catch(() => {});

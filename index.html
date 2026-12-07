@@ -193,13 +193,25 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- ============ MUAT ULANG SEGAR (pengganti Ctrl+Shift+R, juga bisa dari HP) ============
-     URL dibuka dengan penanda unik sehingga index.html diambil dari server, bukan cache. -->
+     URL dibuka dengan penanda unik sehingga index.html diambil dari server, bukan cache.
+     Tombol diberi umpan balik dulu ("Memuat…") supaya terlihat ditekan. Penanda di window
+     ikut terhapus bila dokumen benar-benar berganti — bila 5 detik masih dokumen lama
+     (navigasi macet), paksa location.reload(). -->
 <script>
 function segarkanHalaman() {
+  var b = (this && this.nodeType === 1) ? this : null;
   try {
+    if (b) {
+      b.setAttribute('aria-busy', 'true');
+      if (b.classList.contains('btn-icon')) b.textContent = '…';
+      else { b.innerHTML = '⟳ Memuat ulang…'; b.disabled = true; }
+    }
     var u = new URL(location.href);
     u.searchParams.set('_v', Date.now().toString(36));
-    location.replace(u.pathname + u.search + u.hash);
+    var tujuan = u.pathname + u.search + u.hash;
+    window.__segarkanDokumen = true;          /* hilang otomatis bila dokumen berganti */
+    setTimeout(function () { location.replace(tujuan); }, 150);
+    setTimeout(function () { if (window.__segarkanDokumen) location.reload(); }, 5000);
   } catch (e) { location.reload(); }
 }
 ['btnSegar', 'btnSegarAuth', 'btnSegarWali'].forEach(function (id) {
