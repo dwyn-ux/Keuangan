@@ -151,7 +151,7 @@ function normWa(hp) {
   return n;
 }
 
-let STATE = { page: 'dashboard', laporan: {}, iuran: {}, santri: { grup: 'umum' }, jurnal: {}, rekap: {}, mutasi: {}, kwitansi: {}, saldoAkun: {}, suratTagihan: {}, kreditur: {}, kaskusKeluar: {}, rekapSaldo: {} };
+let STATE = { page: 'dashboard', laporan: {}, iuran: {}, santri: { grup: 'umum' }, jurnal: {}, rekap: {}, mutasi: {}, kwitansi: {}, saldoAkun: {}, suratTagihan: {}, kreditur: {}, kaskusKeluar: {}, rekapSaldo: {}, kepulangan: {} };
 
 /* ---------------- Toast & Modal ---------------- */
 function toast(msg, type) {
@@ -423,7 +423,7 @@ $('#sandiBannerBtn').onclick = () => { location.hash = '#/pengaturan'; setTimeou
 $('#sandiBannerX').onclick = () => { $('#sandiBanner').hidden = true; };
 
 /* ---------------- Router ---------------- */
-const ROUTES = { dashboard: () => (peranUpj() ? pageUpjDashboard() : pageDashboard()), jurnal: pageJurnal, iuran: pageIuran, santri: pageSantri, rekap: pageRekap, laporan: pageLaporan, pengaturan: pagePengaturan, kwitansi: pageKwitansi, 'saldo-akun': pageSaldoAkun, 'surat-tagihan': pageSuratTagihan, 'mutasi-us': () => pageMutasi('us'), 'mutasi-tab': () => pageMutasi('tab'), 'mutasi-lain': () => pageMutasi('lain'), kreditur: pageKreditur, gaji: pageGaji, 'kaskus-keluar': pageKaskusKeluar, 'rekap-saldo': pageRekapSaldoUpj, 'laporan-cetak': pageLaporanCetak };
+const ROUTES = { dashboard: () => (peranUpj() ? pageUpjDashboard() : pageDashboard()), jurnal: pageJurnal, iuran: pageIuran, santri: pageSantri, rekap: pageRekap, laporan: pageLaporan, pengaturan: pagePengaturan, kwitansi: pageKwitansi, 'saldo-akun': pageSaldoAkun, 'surat-tagihan': pageSuratTagihan, kepulangan: pageKepulangan, 'mutasi-us': () => pageMutasi('us'), 'mutasi-tab': () => pageMutasi('tab'), 'mutasi-lain': () => pageMutasi('lain'), kreditur: pageKreditur, gaji: pageGaji, 'kaskus-keluar': pageKaskusKeluar, 'rekap-saldo': pageRekapSaldoUpj, 'laporan-cetak': pageLaporanCetak };
 const TITLES = {
   dashboard: ['Dashboard', 'Ringkasan keuangan pesantren'],
   jurnal: ['Jurnal Kas', 'Entry kas masuk (BKM) — multi tagihan santri & nama manual — serta kas keluar (BKK)'],
@@ -434,6 +434,7 @@ const TITLES = {
   'laporan-cetak': ['Cetak Laporan', 'Sebelas jenis laporan keuangan siap cetak — F4, mayoritas landscape (slip & kwitansi 3/halaman potrait), berkop & tanda tangan'],
   'saldo-akun': ['Saldo Akun Pemasukan', 'Saldo bank (BRI/BSI/BPD) & cash, saldo awal kas tunai per bank, tarik tunai, serta saldo awal/masuk/keluar/akhir tiap akun pemasukan'],
   'surat-tagihan': ['Surat Tagihan Santri', 'Surat informasi administrasi keuangan — tagihan belum lunas siap cetak'],
+  kepulangan: ['Kartu Kepulangan', 'Kartu kepulangan santri: status lunas/rencana bayar/angsur & surat kesanggupan — lihat dan unduh kartu'],
   pengaturan: ['Pengaturan', 'Profil pesantren, backup & data'],
   kwitansi: ['Kwitansi Penerimaan', 'Pratinjau & cetak kwitansi per nomor BKM — kirim via WhatsApp (antre bot WA)'],
   'mutasi-us': ['Uang Saku', 'Setoran & pembagian uang saku santri — mutasi & rekap saldo per santri'],
@@ -629,7 +630,7 @@ async function gantiTahun(y) {
     keranjangHapus();                    /* draf keranjang masuk milik tahun lama */
     /* buang cache halaman agar default periode & daftar ikut tahun baru */
     const page = STATE.page;
-    STATE = { page, laporan: {}, iuran: {}, santri: { grup: 'umum' }, jurnal: {}, rekap: {}, mutasi: {}, kwitansi: {}, saldoAkun: {}, suratTagihan: {}, kreditur: {}, kaskusKeluar: {}, rekapSaldo: {} };
+    STATE = { page, laporan: {}, iuran: {}, santri: { grup: 'umum' }, jurnal: {}, rekap: {}, mutasi: {}, kwitansi: {}, saldoAkun: {}, suratTagihan: {}, kreditur: {}, kaskusKeluar: {}, rekapSaldo: {}, kepulangan: {} };
     GJ = { list: [], setelan: null, guru: [], jenis: [], akun: null, profil: null, batch: null, insList: [] };
     WALI_RINGKAS = null;
     toast('Tahun aktif: ' + y);
@@ -10413,6 +10414,7 @@ async function pagePengaturan() {
             <div class="field"><label>Web (kop surat)</label><input id="p-web" value="${esc(p.web || '')}" placeholder="ponpesashshidiq.com"></div>
             <div class="field"><label>Telp/Hp (kop surat)</label><input id="p-telp" value="${esc(p.telp || '')}" placeholder="085642010902"></div>
             <div class="field"><label>Tahun Ajaran</label><input id="p-ta" value="${esc(p.tahun_ajaran)}" placeholder="2025/2026"><span class="hint">Berlaku untuk tahun aktif saja — tiap tahun (2026, 2027, …) menyimpan Tahun Ajaran sendiri untuk kop cetak/PDF.</span></div>
+            <div class="field"><label>📅 Tanggal Kepulangan</label><input type="date" id="p-kepulangan" value="${esc(p.tanggal_kepulangan || '')}"><span class="hint">Acuan Kartu Kepulangan: rencana bayar/angsur wali wajib setelah tanggal ini; santri belum lunas setelah tanggal ini kartunya terkunci sampai lunas.</span></div>
             <div class="field"><label>Logo Teks (2-3 huruf)</label><input id="p-logo" value="${esc(p.logo_teks)}" maxlength="3" placeholder="PP"></div>
             <div class="field"><label>Kota (footer kwitansi)</label><input id="p-kota" value="${esc(p.kota || '')}" placeholder="Ngawen"><span class="hint">Dipakai utk "Kota, tanggal" pada kwitansi.</span></div>
             <div class="field"><label>Saldo Awal Kas (Rp)</label><input type="number" id="p-saldo" value="${p.saldo_awal}" step="1000"><span class="hint">Saldo kas tunai/cash sebelum transaksi dicatat — saldo awal tiap bank diatur lewat tombol ⚙ Saldo Awal di Saldo Akun Pemasukan.</span></div>
@@ -10685,6 +10687,7 @@ async function pagePengaturan() {
         web: ($('#p-web') ? $('#p-web').value.trim() : ''),
         telp: ($('#p-telp') ? $('#p-telp').value.trim() : ''),
         tahun_ajaran: $('#p-ta').value.trim(), logo_teks: $('#p-logo').value.trim().toUpperCase(),
+        tanggal_kepulangan: ($('#p-kepulangan') ? $('#p-kepulangan').value.trim() : ''),
         saldo_awal: Number($('#p-saldo').value) || 0,
         nama_mudir: ($('#p-mudir') ? $('#p-mudir').value.trim() : ''),
         nama_bendahara: ($('#p-bendahara') ? $('#p-bendahara').value.trim() : '')
@@ -11618,7 +11621,8 @@ async function waliBeranda() {
     { ico: '🪙', judul: 'Mutasi Uang Saku', sub: 'Masuk & keluar', akun: 'uang-saku' },
     { ico: '🏦', judul: 'Mutasi Tabungan', sub: 'Setoran & penarikan', akun: 'tabungan' },
     { ico: '📄', judul: 'Mutasi Tagihan Lain', sub: 'Penerimaan & kembali', akun: 'tagihan-lain' },
-    { ico: '📜', judul: 'Riwayat Pembayaran', sub: 'Semua pembayaran', href: '#/wali/riwayat' }
+    { ico: '📜', judul: 'Riwayat Pembayaran', sub: 'Semua pembayaran', href: '#/wali/riwayat' },
+    { ico: '🎫', judul: 'Kartu Kepulangan', sub: 'Unduh kartu kepulangan', href: '#/wali/kepulangan' }
   ].map(m => m.href
     ? `<a class="wali-menu-item" href="${m.href}"><span class="wali-menu-ico">${m.ico}</span><strong>${m.judul}</strong><span>${m.sub}</span></a>`
     : `<button class="wali-menu-item" type="button" data-akun-menu="${m.akun}"><span class="wali-menu-ico">${m.ico}</span><strong>${m.judul}</strong><span>${m.sub}</span></button>`
@@ -11772,6 +11776,313 @@ async function waliRiwayatHalaman() {
   });
 }
 
+/* =========================================================
+   KARTU KEPULANGAN — portal wali (rencana bayar, angsur,
+   surat kesanggupan) + halaman admin (daftar & unduh kartu)
+   — memakai tglPanjang() & tglLabel() yang sudah ada
+   ========================================================= */
+
+/** render kartu (#kk-kartu) — dipakai halaman wali & modal admin; diunduh via domJPG */
+function kartuKepulanganHTML(d) {
+  const p = d.profil || {}, s = d.santri || {};
+  const statusTeks = d.lunas ? 'LUNAS'
+    : d.kesanggupan ? 'SURAT KESANGGUPAN'
+    : d.siap ? 'RENCANA PEMBAYARAN' : 'BELUM LENGKAP';
+  const belum = (d.tagihan || []).filter(r => (r.sisa || 0) > 0);
+  const baris = belum.map(r => {
+    const plan = r.rencana ? 'Rencana ' + tglLabel(r.rencana)
+      : (r.angsur || []).length ? 'Angsur ' + r.angsur.length + '× — ' + r.angsur.map(tglLabel).join(', ')
+      : '—';
+    return `<tr><td>${esc(r.label)}</td><td>${esc(r.periode)}</td><td class="num">${fmt(r.sisa)}</td><td>${esc(plan)}</td></tr>`;
+  }).join('');
+  return `
+  <div class="kk-kartu" id="kk-kartu">
+    <div class="kk-kop">
+      ${p.logo ? `<img class="kk-logo" src="${esc(p.logo)}" alt="">`
+        : `<span class="kk-logo-teks">${esc(p.logo_teks || 'PP')}</span>`}
+      <div class="kk-kop-teks">
+        <strong>${esc(p.nama_pesantren || 'Pesantren')}</strong>
+        <span>${esc(p.alamat || '')}</span>
+      </div>
+    </div>
+    <div class="kk-judul">KARTU KEPULANGAN</div>
+    <div class="kk-identitas">
+      <div><span>NIS</span><strong>${esc(s.nis || '-')}</strong></div>
+      <div><span>Nama</span><strong>${esc(s.nama || '-')}</strong></div>
+      <div><span>Kelas</span><strong>${esc(s.kelas || '-')}</strong></div>
+      <div><span>Asrama</span><strong>${esc(s.asrama || '-')}</strong></div>
+    </div>
+    <div class="kk-status${d.lunas ? ' kk-status-lunas' : ''}">
+      <div><span>Status Tagihan</span><strong>${statusTeks}</strong></div>
+      <div><span>Tanggal Kepulangan</span><strong>${d.tanggal_kepulangan ? tglPanjang(d.tanggal_kepulangan) : 'Belum diatur'}</strong></div>
+    </div>
+    ${belum.length ? `
+    <table class="kk-tabel">
+      <thead><tr><th>Tagihan</th><th>Periode</th><th class="num">Sisa</th><th>Rencana / Angsur</th></tr></thead>
+      <tbody>${baris}</tbody>
+    </table>` : `<div class="kk-lunas-notice">✔ SELURUH TAGIHAN SUDAH LUNAS</div>`}
+    ${d.kesanggupan ? `<div class="kk-kes"><strong>Surat Kesanggupan</strong> — batas ${tglPanjang(d.kesanggupan.batas)}${d.kesanggupan.catatan ? `<br>${esc(d.kesanggupan.catatan)}` : ''}</div>` : ''}
+    <div class="kk-ttd">
+      <span>${esc(p.kota || 'Ngawen')}, ${tglPanjang(d.hari_ini)}</span>
+      <div class="kk-ttd-blok">
+        ${p.ttd_bendahara ? `<img class="kk-ttd-img" src="${esc(p.ttd_bendahara)}" alt="">` : '<div class="kk-ttd-ruang"></div>'}
+        <strong>Bendahara</strong>
+        <span>${esc(p.bendahara || '')}</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+async function kkUnduh(nis) {
+  const jpg = await domJPG('kk-kartu', 'Kartu Kepulangan');
+  const a = document.createElement('a');
+  a.href = jpg;
+  a.download = 'KartuKepulangan_' + String(nis || 'tanpa-nis').replace(/[\\/:*?"<>|]+/g, '-') + '.jpg';
+  a.click();
+  toast('Kartu Kepulangan diunduh');
+}
+async function kkCetak() {
+  const jpg = await domJPG('kk-kartu', 'Kartu Kepulangan');
+  await cetakDokumenGambar(jpg, 'Kartu Kepulangan');
+}
+
+function waliBarisKepulangan(r) {
+  const id = esc(r.id);
+  const ada = !!(r.rencana || (r.angsur || []).length);
+  const plan = r.rencana
+    ? `<span class="chip">📅 Rencana ${tglLabel(r.rencana)}</span>`
+    : (r.angsur || []).length
+      ? `<span class="chip">✂ Angsur ${r.angsur.length}×: ${r.angsur.map(tglLabel).join(' · ')}</span>${r.angsur_lewat ? ' <span class="badge belum">⏱ Lewat batas</span>' : ''}`
+      : `<span class="chip">Belum ada rencana</span>`;
+  return `
+  <div class="wali-kk-baris">
+    <div class="wali-kk-info">
+      <strong>${esc(r.label)}</strong>
+      <span class="muted">${esc(r.periode)} · ${esc(r.jenis)} · sisa ${fmt(r.sisa)}</span>
+      <div class="wali-kk-plan">${plan}</div>
+      <div class="kk-form" id="kk-f-rencana-${id}" hidden>
+        <input type="date" data-inp-rencana="${id}" value="${esc(r.rencana || '')}">
+        <button class="btn btn-sm btn-primary" data-simpan-rencana="${id}">Simpan Rencana</button>
+      </div>
+      ${r.angsur_able ? `
+      <div class="kk-form" id="kk-f-angsur-${id}" hidden>
+        <div class="flex" style="gap:6px;align-items:center;flex-wrap:wrap">
+          <span class="muted" style="font-size:12px">Jumlah cicilan</span>
+          <input type="number" min="1" max="36" value="${(r.angsur || []).length || 3}" data-jml="${id}" style="width:64px">
+          <button class="btn btn-sm" data-buat-tgl="${id}">Buat Tanggal</button>
+        </div>
+        <div class="kk-tgl-list" data-tgl-list="${id}">
+          ${(r.angsur || []).map(t => `<input type="date" value="${esc(t)}">`).join('')}
+        </div>
+        <button class="btn btn-sm btn-primary" data-simpan-angsur="${id}" style="margin-top:6px">Simpan Angsur</button>
+      </div>` : ''}
+    </div>
+    <div class="wali-kk-aksi">
+      <button class="btn btn-sm" data-toggle-rencana="${id}">📅 Rencana</button>
+      ${r.angsur_able ? `<button class="btn btn-sm" data-toggle-angsur="${id}">✂ Angsur</button>` : ''}
+      ${ada ? `<button class="btn btn-sm btn-danger" data-hapus-plan="${id}">✕ Hapus</button>` : ''}
+    </div>
+  </div>`;
+}
+
+/* ---------------- Kartu Kepulangan (portal wali) ---------------- */
+async function waliKepulangan() {
+  waliMuat();
+  let d;
+  try { d = await waliAmbil('kepulangan'); } catch (e) { return waliGagal(e); }
+  const c = $('#waliContent');
+  const belum = (d.tagihan || []).filter(r => (r.sisa || 0) > 0);
+  const rows = belum.map(waliBarisKepulangan).join('');
+  const statusTeks = d.lunas ? 'Lunas' : d.terkunci ? 'Terkunci' : d.siap ? 'Rencana Lengkap' : 'Belum Lengkap';
+  const statusCls  = d.lunas || d.siap ? 'hijau' : 'merah';
+
+  c.innerHTML = `
+    <div class="wali-total">
+      <div><span>Tanggal Kepulangan</span><strong>${d.tanggal_kepulangan ? tglPanjang(d.tanggal_kepulangan) : 'Belum diatur'}</strong></div>
+      <div><span>Sisa Tagihan</span><strong class="${d.lunas ? 'hijau' : 'merah'}">${fmt(d.sisa_total)}</strong></div>
+      <div><span>Status Kartu</span><strong class="${statusCls}">${statusTeks}</strong></div>
+    </div>
+
+    ${d.boleh_unduh ? `
+    <div class="card">
+      <div class="card-head"><div><h3>🎫 Kartu Kepulangan</h3><span class="muted">${esc(d.alasan)}</span></div>
+        <div class="flex" style="gap:8px">
+          <button class="btn btn-sm btn-primary" id="kk-unduh">⬇ Unduh JPG</button>
+          <button class="btn btn-sm" id="kk-cetak">🖨 Cetak</button>
+        </div></div>
+      <div class="card-pad"><div class="kk-wrap">${kartuKepulanganHTML(d)}</div></div>
+    </div>` : `
+    <div class="card"><div class="card-pad"><p class="muted" style="margin:0">🔒 ${esc(d.alasan)}</p></div></div>`}
+
+    ${belum.length ? `
+    <div class="card">
+      <div class="card-head"><div><h3>🧾 Tagihan Belum Lunas</h3>
+        <span class="muted">${belum.length} tagihan · ${fmt(d.sisa_total)} — rencana bayar wajib setelah tanggal kepulangan</span></div></div>
+      <div class="card-pad"><div class="wali-rows">${rows}</div></div>
+    </div>` : ''}
+
+    <div class="card">
+      <div class="card-head"><div><h3>✍️ Surat Kesanggupan</h3>
+        <span class="muted">Alternatif bila rencana bayar belum lengkap — diisi sendiri oleh wali</span></div></div>
+      <div class="card-pad">
+        ${d.kesanggupan ? `
+          <p style="margin:0 0 10px">✅ Terisi — batas <strong>${tglPanjang(d.kesanggupan.batas)}</strong>
+          ${d.kesanggupan.catatan ? `<br><span class="muted">${esc(d.kesanggupan.catatan)}</span>` : ''}</p>
+          <button class="btn btn-sm btn-danger" id="kes-hapus">✕ Hapus Kesanggupan</button>` : `
+          <div class="form-grid">
+            <div class="field"><label>Tanggal Batas (setelah tanggal kepulangan)</label><input type="date" id="kes-batas"></div>
+            <div class="field full"><label>Catatan (opsional)</label>
+              <textarea id="kes-catatan" placeholder="Contoh: sisa tagihan dibayar setelah pulang ke rumah"></textarea></div>
+          </div>
+          <button class="btn btn-primary" id="kes-simpan" style="margin-top:12px">✍️ Simpan Kesanggupan</button>`}
+      </div>
+    </div>`;
+
+  const kirim = async (body) => {
+    try {
+      const q = new URLSearchParams({ sub: 'kepulangan' });
+      if (WALI_STATE.tahun) q.set('tahun', WALI_STATE.tahun);
+      await API.post('/api/wali?' + q.toString(), body);
+      toast('Tersimpan');
+      waliKepulangan();
+      return true;
+    } catch (e) { toast(e.message, 'error'); return false; }
+  };
+
+  const uB = $('#kk-unduh', c);
+  if (uB) uB.onclick = async () => { uB.disabled = true; try { await kkUnduh(d.santri.nis); } catch (e) { toast(e.message, 'error'); } finally { uB.disabled = false; } };
+  const cB = $('#kk-cetak', c);
+  if (cB) cB.onclick = async () => { cB.disabled = true; try { await kkCetak(); } catch (e) { toast(e.message, 'error'); } finally { cB.disabled = false; } };
+
+  $$('[data-toggle-rencana]', c).forEach(b => b.onclick = () => {
+    const id = b.dataset.toggleRencana;
+    const f = $('#kk-f-rencana-' + id, c);
+    const fa = $('#kk-f-angsur-' + id, c);
+    if (fa) fa.hidden = true;
+    f.hidden = !f.hidden;
+  });
+  $$('[data-toggle-angsur]', c).forEach(b => b.onclick = () => {
+    const id = b.dataset.toggleAngsur;
+    const f = $('#kk-f-angsur-' + id, c);
+    const fr = $('#kk-f-rencana-' + id, c);
+    if (fr) fr.hidden = true;
+    f.hidden = !f.hidden;
+  });
+  $$('[data-simpan-rencana]', c).forEach(b => b.onclick = async () => {
+    const id = b.dataset.simpanRencana;
+    const v = $(`[data-inp-rencana="${id}"]`, c).value;
+    if (!v) return toast('Pilih tanggal rencana bayar dulu', 'error');
+    b.disabled = true;
+    const ok = await kirim({ act: 'rencana', tagihan_id: id, tanggal: v });
+    if (!ok) b.disabled = false;
+  });
+  $$('[data-buat-tgl]', c).forEach(b => b.onclick = () => {
+    const id = b.dataset.buatTgl;
+    const n = Math.min(36, Math.max(1, Number($(`[data-jml="${id}"]`, c).value) || 3));
+    $(`[data-tgl-list="${id}"]`, c).innerHTML = Array.from({ length: n }, () => '<input type="date">').join('');
+  });
+  $$('[data-simpan-angsur]', c).forEach(b => b.onclick = async () => {
+    const id = b.dataset.simpanAngsur;
+    const tgl = $$(`[data-tgl-list="${id}"] input`, c).map(i => i.value).filter(Boolean);
+    if (!tgl.length) return toast('Isi tanggal angsuran dulu — klik "Buat Tanggal"', 'error');
+    b.disabled = true;
+    const ok = await kirim({ act: 'angsur', tagihan_id: id, tanggal: tgl });
+    if (!ok) b.disabled = false;
+  });
+  $$('[data-hapus-plan]', c).forEach(b => b.onclick = async () => {
+    const id = b.dataset.hapusPlan;
+    const r = belum.find(x => x.id === id);
+    b.disabled = true;
+    const ok = await kirim({ act: r && r.rencana ? 'hapus-rencana' : 'hapus-angsur', tagihan_id: id });
+    if (!ok) b.disabled = false;
+  });
+  const ksS = $('#kes-simpan', c);
+  if (ksS) ksS.onclick = async () => {
+    const batas = $('#kes-batas', c).value;
+    if (!batas) return toast('Pilih tanggal batas kesanggupan', 'error');
+    ksS.disabled = true;
+    const ok = await kirim({ act: 'kesanggupan', batas, catatan: $('#kes-catatan', c).value });
+    if (!ok) ksS.disabled = false;
+  };
+  const ksH = $('#kes-hapus', c);
+  if (ksH) ksH.onclick = async () => { ksH.disabled = true; const ok = await kirim({ act: 'hapus-kesanggupan' }); if (!ok) ksH.disabled = false; };
+}
+
+/* ---------------- Kartu Kepulangan (admin) ---------------- */
+async function kkBukaAdmin(sid) {
+  openModal('🎫 Kartu Kepulangan', '<div class="empty"><div class="empty-ico">⏳</div><p>Memuat kartu…</p></div>', '', 760);
+  try {
+    const d = await API.get('/api/kepulangan?sid=' + encodeURIComponent(sid));
+    if (!d.siap) { $('#modalBody').innerHTML = `<p class="muted">${esc(d.alasan)}</p>`; return; }
+    $('#modalBody').innerHTML = `
+      <div class="kk-wrap">${kartuKepulanganHTML(d)}</div>
+      <div class="flex" style="gap:8px;margin-top:12px">
+        <button class="btn btn-primary" id="kk-unduh">⬇ Unduh JPG</button>
+        <button class="btn" id="kk-cetak">🖨 Cetak</button>
+      </div>`;
+    $('#kk-unduh').onclick = async () => { const b = $('#kk-unduh'); b.disabled = true; try { await kkUnduh(d.santri.nis); } catch (e) { toast(e.message, 'error'); } finally { b.disabled = false; } };
+    $('#kk-cetak').onclick = async () => { const b = $('#kk-cetak'); b.disabled = true; try { await kkCetak(); } catch (e) { toast(e.message, 'error'); } finally { b.disabled = false; } };
+  } catch (e) { $('#modalBody').innerHTML = `<p class="merah">${esc(e.message)}</p>`; }
+}
+
+async function pageKepulangan() {
+  const f = Object.assign({ q: '', status: 'semua' }, STATE.kepulangan);
+  STATE.kepulangan = f;
+  const d = await API.get('/api/kepulangan');
+  const q = f.q.toLowerCase();
+  const list = (d.list || []).filter(r => {
+    if (f.status === 'lunas' && !r.lunas) return false;
+    if (f.status === 'siap' && !(r.siap && !r.lunas)) return false;
+    if (f.status === 'belum' && r.siap) return false;
+    if (f.status === 'terkunci' && !r.terkunci) return false;
+    if (q && !((r.santri.nama || '').toLowerCase().includes(q) || String(r.santri.nis || '').toLowerCase().includes(q))) return false;
+    return true;
+  });
+  const chips = [['semua', 'Semua'], ['lunas', 'Lunas'], ['siap', 'Rencana/Kesanggupan'], ['belum', 'Belum Lengkap'], ['terkunci', 'Terkunci']]
+    .map(([v, l]) => `<button class="chip${f.status === v ? ' aktif' : ''}" data-status="${v}">${l}</button>`).join('');
+  const badgeR = (r) => r.lunas ? '<span class="badge lunas">Lunas</span>'
+    : r.terkunci ? '<span class="badge belum">Terkunci</span>'
+    : r.siap ? '<span class="badge lunas">Siap Unduh</span>'
+    : '<span class="badge belum">Belum Lengkap</span>';
+  const barisR = (r) => r.lunas ? '—'
+    : [r.rencana_ok ? '📅 rencana lengkap' : '', r.kesanggupan ? '✍️ kesanggupan' : '',
+       r.angsur_lewat ? '⏱ ' + r.angsur_lewat + ' angsur lewat batas' : ''].filter(Boolean).join('<br>') || '—';
+  const rows = list.map((r, i) => `
+    <tr>
+      <td class="num">${i + 1}</td>
+      <td class="nowrap">${esc(r.santri.nis)}</td>
+      <td><strong>${esc(r.santri.nama)}</strong><br><small class="muted">${esc(r.santri.kelas)}${r.santri.asrama ? ' · ' + esc(r.santri.asrama) : ''}</small></td>
+      <td class="num ${r.jumlah_belum ? 'neg' : 'pos'}">${r.jumlah_belum ? fmt(r.sisa_total) : 'Lunas'}</td>
+      <td>${badgeR(r)}</td>
+      <td class="nowrap">${barisR(r)}</td>
+      <td class="actions"><button class="btn btn-sm" data-kk="${esc(r.santri.id)}"${r.boleh_unduh ? '' : ` disabled title="${esc(r.alasan)}"`}>🎫 Kartu</button></td>
+    </tr>`).join('');
+
+  cariSebelum('kk-q');
+  $('#content').innerHTML = `
+    <div class="card">
+      <div class="card-head"><div><h3>🎫 Kartu Kepulangan</h3>
+        <span class="muted">Tanggal kepulangan: <strong>${d.tanggal_kepulangan ? tglPanjang(d.tanggal_kepulangan) : 'belum diatur'}</strong> · ${d.jumlah} santri · ${list.length} ditampilkan</span></div>
+        <a class="btn btn-sm" href="#/pengaturan">⚙ Pengaturan</a></div>
+      <div class="card-pad">
+        <div class="flex" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <input id="kk-q" placeholder="Cari nama / NIS…" value="${esc(f.q)}" style="flex:1;min-width:180px">
+          <div class="wali-chips">${chips}</div>
+        </div>
+        <div class="table-wrap">
+          ${list.length ? `<table>
+            <thead><tr><th class="num">No</th><th>NIS</th><th>Santri</th><th class="num">Sisa Tagihan</th><th>Status</th><th>Rencana / Kesanggupan</th><th></th></tr></thead>
+            <tbody>${rows}</tbody></table>`
+          : `<div class="empty"><div class="empty-ico">🎫</div><p>Tidak ada santri pada filter ini.</p></div>`}
+        </div>
+      </div>
+    </div>`;
+
+  pasangCari('kk-q', () => STATE.kepulangan, () => pageKepulangan(), 450);
+  $$('[data-status]', $('#content')).forEach(b => b.onclick = () => { STATE.kepulangan.status = b.dataset.status; pageKepulangan(); });
+  $$('[data-kk]', $('#content')).forEach(b => b.onclick = () => kkBukaAdmin(b.dataset.kk));
+}
+
 /* ---------------- Mutasi uang saku / tabungan / tagihan lain ---------------- */
 async function waliMutasi() {
   waliMuat();
@@ -11914,6 +12225,7 @@ const WALI_ROUTES = {
   'wali/tagihan': waliTagihan,
   'wali/mutasi': waliMutasi,
   'wali/riwayat': waliRiwayatHalaman,
+  'wali/kepulangan': waliKepulangan,
   'wali/akun': waliAkun
 };
 

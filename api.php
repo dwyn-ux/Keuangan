@@ -1058,6 +1058,8 @@ if ($p === 'pengguna') {
  * GET p=wali                                    ringkas: santri, saldo 3 akun, tagihan bulan ini
  * GET p=wali&sub=tagihan&periode=&status=       daftar tagihan + rekap per periode
  * GET p=wali&sub=mutasi&akun=uang-saku|tabungan|tagihan-lain&dari=&sampai=&arah=
+ * GET p=wali&sub=kepulangan                     status Kartu Kepulangan (rencana bayar/angsur/kesanggupan)
+ * POST p=wali&sub=kepulangan {act:…}            simpan rencana bayar, angsur & surat kesanggupan
  * GET p=wali&tahun=<tahun>                      tampilkan informasi keuangan tahun tertentu
  *        (read-only: data tahun tsb dibaca dari file tahunnya, TAHUN AKTIF GLOBAL
  *         TIDAK berubah — wali bebas memilih tahun tanpa mengubah data pesantren)
@@ -1094,8 +1096,173 @@ function wali_tagihan_row(array $db, array $t, bool $riwayat = false): array {
     return $row;
 }
 
+/* =========================================================
+ * KARTU KEPULANGAN — rencana bayar/janji wali + angsur & surat kesanggupan
+ * Data PER TAHUN (kunci 'kepulangan'): array record per santri
+ *   {santri_id, rencana:{tagihan_id:YYYY-MM-DD}, angsur:{tagihan_id:[…]},
+ *    kesanggupan:{batas,catatan,dibuat}|null, diubah}
+ * Acuan: pengaturan.tanggal_kepulangan (global YYYY-MM-DD; '' = tanpa batas)
+ * ========================================================= */
+
+/** tanggal kepulangan pengaturan ('' bila belum diisi) */
+function kepulangan_tgl_kunci(array $db): string {
+    $t = trim((string)($db['pengaturan']['tanggal_kepulangan'] ?? ''));
+    return preg_match('/^\d{4}-\d{2}-\d{2}$/', $t) ? $t : '';
+}
+
+/** tanggal YYYY-MM-DD valid? */
+function kepulangan_cek_tgl(string $t): bool {
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $t, $m)) { return false; }
+    return checkdate((int)$m[2], (int)$m[3], (int)$m[1]);
+}
+
+/** jenis tagihan yang boleh diangsur (case-insensitive contains) */
+function kepulangan_boleh_angsur(string $nama): bool {
+    $n = strtolower(preg_replace('/\s+/', ' ', trim($nama)));
+    foreach (['administrasi awal', 'wakaf', 'daftar ulang', 'bimbel'] as $k) {
+        if (strpos($n, $k) !== false) { return true; }
+    }
+    return false;
+}
+
+function kepulangan_cari(array $db, string $sid): ?array {
+    foreach (($db['kepulangan'] ?? []) as $r) {
+        if ((string)($r['santri_id'] ?? '') === $sid) { return $r; }
+    }
+    return null;
+}
+
+/** tulis record kepulangan santri (upsert) */
+function kepulangan_tulis(array &$db, string $sid, array $rec): void {
+    if (!isset($db['kepulangan']) || !is_array($db['kepulangan'])) { $db['kepulangan'] = []; }
+    foreach ($db['kepulangan'] as $i => $r) {
+        if ((string)($r['santri_id'] ?? '') === $sid) { $db['kepulangan'][$i] = $rec; return; }
+    }
+    $db['kepulangan'][] = $rec;
+}
+
+/** validasi tanggal rencana/angsur/kesanggupan — wajib SETELAH tanggal kepulangan */
+function kepulangan_cek_setelah(array $db, string $tgl, string $untuk): string {
+    if (!kepulangan_cek_tgl($tgl)) { fail('Format tanggal harus YYYY-MM-DD yang valid'); }
+    $kunci = kepulangan_tgl_kunci($db);
+    if ($kunci !== '' && $tgl <= $kunci) {
+        fail($untuk . ' harus setelah tanggal kepulangan (' . $kunci . ')', 400);
+    }
+    return $tgl;
+}
+
+/** status kepulangan satu santri — dipakai portal wali (boleh_unduh) & admin (siap) */
+function kepulangan_eval(array $db, string $sid): array {
+    $tg      = kepulangan_tgl_kunci($db);
+    $hariIni = date('Y-m-d');
+    $rec     = kepulangan_cari($db, $sid);
+    $rencana = ($rec && is_array($rec['rencana'] ?? null)) ? $rec['rencana'] : [];
+    $angsur  = ($rec && is_array($rec['angsur'] ?? null))  ? $rec['angsur']  : [];
+    $kes     = ($rec && is_array($rec['kesanggupan'] ?? null) && $rec['kesanggupan']) ? $rec['kesanggupan'] : null;
+
+    $rows = []; $sisaTotal = 0.0; $bayarTotal = 0.0; $nomTotal = 0.0;
+    $lunas = true; $jumlahBelum = 0;
+    foreach (($db['tagihan'] ?? []) as $t) {
+        if ((string)($t['santri_id'] ?? '') !== $sid) { continue; }
+        $r   = wali_tagihan_row($db, $t);
+        $id  = $r['id'];
+        $r['rencana']     = isset($rencana[$id]) ? (string)$rencana[$id] : null;
+        $angsurId = (isset($angsur[$id]) && is_array($angsur[$id]))
+            ? array_values(array_map('strval', $angsur[$id])) : [];
+        sort($angsurId);
+        $r['angsur']      = $angsurId ?: null;
+        $r['angsur_able'] = kepulangan_boleh_angsur($r['jenis']);
+        /* tanggal angsuran yang SUDAH lewat — daftar "muncul" sbg tagihan lewat batas */
+        $lewat = false; $per = [];
+        foreach ($angsurId as $tgA) {
+            $l = kepulangan_cek_tgl($tgA) && $tgA < $hariIni;
+            $lewat = $lewat || $l;
+            $per[] = ['tanggal' => $tgA, 'lewat' => $l];
+        }
+        $r['angsur_lewat'] = $lewat;
+        $r['per_angsur']   = $per;
+        $nomTotal   += $r['nominal'];
+        $bayarTotal += $r['dibayar'];
+        if ($r['sisa'] > 0) { $lunas = false; $sisaTotal += $r['sisa']; $jumlahBelum++; }
+        $rows[] = $r;
+    }
+    usort($rows, function ($a, $b) {
+        $c = strcmp($b['periode'], $a['periode']);
+        return $c !== 0 ? $c : strcmp($a['label'], $b['label']);
+    });
+
+    $rencanaOk = true;
+    foreach ($rows as $r) {
+        if ($r['sisa'] <= 0) { continue; }
+        if (!$r['rencana'] && !$r['angsur']) { $rencanaOk = false; break; }
+    }
+    $terkunci = !$lunas && $tg !== '' && $hariIni > $tg;
+    $siap     = $lunas || $rencanaOk || $kes !== null;
+    $boleh    = $siap && !$terkunci;
+
+    if ($lunas)        { $alasan = 'Tagihan sudah lunas — kartu bisa diunduh'; }
+    elseif ($terkunci) { $alasan = 'Lewat tanggal kepulangan — tagihan belum lunas, kartu terkunci sampai lunas'; }
+    elseif (!$siap)    { $alasan = 'Lengkapi rencana bayar / angsur atau isi surat kesanggupan dulu'; }
+    else               { $alasan = 'Rencana bayar lengkap — kartu siap diunduh'; }
+
+    return [
+        'tanggal_kepulangan' => $tg, 'hari_ini' => $hariIni,
+        'rows' => $rows, 'lunas' => $lunas, 'siap' => $siap, 'boleh_unduh' => $boleh,
+        'terkunci' => $terkunci, 'rencana_ok' => $rencanaOk, 'kesanggupan' => $kes,
+        'sisa_total' => $sisaTotal, 'nominal_total' => $nomTotal, 'dibayar_total' => $bayarTotal,
+        'jumlah_belum' => $jumlahBelum, 'jumlah_tagihan' => count($rows), 'alasan' => $alasan,
+        'diubah' => (string)($rec['diubah'] ?? ''),
+    ];
+}
+
+/** profil kartu (kop + tanda tangan bendahara) utk render Kartu Kepulangan */
+function kepulangan_profil(array $db): array {
+    $p = $db['pengaturan'];
+    return [
+        'nama_pesantren' => (string)($p['nama_pesantren'] ?? ''),
+        'alamat'         => (string)($p['alamat'] ?? ''),
+        'kota'           => (string)($p['kota'] ?? ''),
+        'logo'           => gambar_v((string)($p['logo'] ?? '')),
+        'logo_teks'      => (string)($p['logo_teks'] ?? 'PP'),
+        'bendahara'      => (string)($p['nama_bendahara'] ?? ''),
+        'ttd_bendahara'  => gambar_v((string)($p['ttd_bendahara'] ?? '')),
+        'tahun_ajaran'   => (string)($p['tahun_ajaran'] ?? ''),
+    ];
+}
+
+/** payload portal wali — juga dipakai GET p=kepulangan&sid= utk admin (preview/unduh kartu) */
+function kepulangan_payload(array $db, array $sW, string $sid): array {
+    $ev = kepulangan_eval($db, $sid);
+    return [
+        'santri' => [
+            'id' => $sid, 'nis' => (string)($sW['nis'] ?? ''), 'nama' => (string)($sW['nama'] ?? ''),
+            'kelas' => (string)($sW['kelas'] ?? ''), 'asrama' => (string)($sW['asrama'] ?? ''),
+            'no_wa' => (string)($sW['no_wa'] ?? ''), 'status' => (string)($sW['status'] ?? ''),
+        ],
+        'profil'             => kepulangan_profil($db),
+        'tanggal_kepulangan' => $ev['tanggal_kepulangan'],
+        'hari_ini'           => $ev['hari_ini'],
+        'lunas'              => $ev['lunas'],
+        'siap'               => $ev['siap'],
+        'boleh_unduh'        => $ev['boleh_unduh'],
+        'terkunci'           => $ev['terkunci'],
+        'rencana_ok'         => $ev['rencana_ok'],
+        'kesanggupan'        => $ev['kesanggupan'],
+        'alasan'             => $ev['alasan'],
+        'tagihan'            => $ev['rows'],
+        'jumlah_tagihan'     => $ev['jumlah_tagihan'],
+        'jumlah_belum'       => $ev['jumlah_belum'],
+        'nominal_total'      => $ev['nominal_total'],
+        'dibayar_total'      => $ev['dibayar_total'],
+        'sisa_total'         => $ev['sisa_total'],
+        'diubah'             => $ev['diubah'],
+    ];
+}
+
 if ($p === 'wali') {
-    if ($method !== 'GET') { fail('Method tidak diizinkan', 405); }
+    $subW = (string)($sub ?? 'ringkas');
+    /* POST hanya untuk simpan Kartu Kepulangan (sub=kepulangan) — sub lain baca-saja */
+    if ($method !== 'GET' && !($method === 'POST' && $subW === 'kepulangan')) { fail('Method tidak diizinkan', 405); }
 
     $sidW = $PERAN === 'wali' ? (string)$SESI['santri_id'] : trim((string)($_GET['santri_id'] ?? ''));
     if ($sidW === '' && $PERAN === 'wali') { fail('Akun wali ini belum terhubung ke santri — hubungi pengurus pesantren', 400); }
@@ -1114,7 +1281,6 @@ if ($p === 'wali') {
     if (!$rawW) { fail('Data santri tidak ditemukan', 404); }
     $sW    = santri_bersih($rawW, $db);
     $namaW = (string)$sW['nama'];
-    $subW  = (string)($sub ?? 'ringkas');
 
     $profil = auth_profil($db);
 
@@ -1167,6 +1333,76 @@ if ($p === 'wali') {
             'tunggakan'      => ['jumlah' => count($tunggak), 'total' => $tunggakTot, 'rows' => array_slice($tunggak, 0, 8)],
             'sisa_semua'     => $sisaSemua,
         ]);
+    }
+
+    /* ---------- kartu kepulangan: rencana bayar, angsur & surat kesanggupan ---------- */
+    if ($subW === 'kepulangan') {
+        if ($method === 'GET') { out(kepulangan_payload($db, $sW, $sidW)); }
+
+        $actK    = (string)($body['act'] ?? '');
+        $recLama = kepulangan_cari($db, $sidW);
+        $recK    = $recLama ?: ['santri_id' => $sidW, 'rencana' => [], 'angsur' => [], 'kesanggupan' => null];
+        if (!is_array($recK['rencana'] ?? null)) { $recK['rencana'] = []; }
+        if (!is_array($recK['angsur'] ?? null))  { $recK['angsur']  = []; }
+        $tagIdK = (string)($body['tagihan_id'] ?? '');
+        $tagK   = $tagIdK !== '' ? find_by_id($db['tagihan'], $tagIdK) : null;
+        $perluTagihan = in_array($actK, ['rencana', 'hapus-rencana', 'angsur', 'hapus-angsur'], true);
+        if ($perluTagihan) {
+            if (!$tagK || (string)($tagK['santri_id'] ?? '') !== $sidW) { fail('Tagihan tidak ditemukan', 404); }
+            if (tagihan_sisa($db, $tagK) <= 0) { fail('Tagihan sudah lunas — tidak perlu rencana/angsur', 400); }
+        }
+
+        $simpan = function () use (&$db, $sidW, &$recK) {
+            $recK['diubah'] = date('c');
+            kepulangan_tulis($db, $sidW, $recK);
+            db_save($db);
+        };
+
+        if ($actK === 'rencana') {
+            $tglK = kepulangan_cek_setelah($db, trim((string)($body['tanggal'] ?? '')), 'Tanggal rencana bayar');
+            $recK['rencana'][$tagIdK] = $tglK;
+            unset($recK['angsur'][$tagIdK]);          // rencana tunggal menggantikan angsur lama
+            $simpan();
+            out(kepulangan_payload($db, $sW, $sidW));
+        }
+        if ($actK === 'hapus-rencana') {
+            if ($recLama) { unset($recK['rencana'][$tagIdK]); $simpan(); }
+            out(kepulangan_payload($db, $sW, $sidW));
+        }
+        if ($actK === 'angsur') {
+            $jnK = find_by_id($db['jenis_tagihan'], (string)($tagK['jenis_id'] ?? ''));
+            if (!kepulangan_boleh_angsur($jnK ? (string)$jnK['nama'] : '')) {
+                fail('Angsur hanya untuk tagihan: Administrasi Awal, Wakaf, Daftar Ulang, Bimbel', 400);
+            }
+            $tgls = is_array($body['tanggal'] ?? null) ? $body['tanggal'] : [];
+            $tgls = array_values(array_unique(array_filter(array_map(function ($x) { return trim((string)$x); }, $tgls), function ($x) { return $x !== ''; })));
+            if (!$tgls || count($tgls) > 36) { fail('Isi tanggal angsuran (1–36 tanggal)', 400); }
+            foreach ($tgls as $i => $tgA) { $tgls[$i] = kepulangan_cek_setelah($db, $tgA, 'Tanggal angsuran ke-' . ($i + 1)); }
+            sort($tgls);
+            $recK['angsur'][$tagIdK] = $tgls;
+            unset($recK['rencana'][$tagIdK]);          // angsur menggantikan rencana tunggal
+            $simpan();
+            out(kepulangan_payload($db, $sW, $sidW));
+        }
+        if ($actK === 'hapus-angsur') {
+            if ($recLama) { unset($recK['angsur'][$tagIdK]); $simpan(); }
+            out(kepulangan_payload($db, $sW, $sidW));
+        }
+        if ($actK === 'kesanggupan') {
+            $batasK = kepulangan_cek_setelah($db, trim((string)($body['batas'] ?? '')), 'Tanggal batas kesanggupan');
+            $recK['kesanggupan'] = [
+                'batas'   => $batasK,
+                'catatan' => mb_substr(trim((string)($body['catatan'] ?? '')), 0, 500),
+                'dibuat'  => date('c'),
+            ];
+            $simpan();
+            out(kepulangan_payload($db, $sW, $sidW));
+        }
+        if ($actK === 'hapus-kesanggupan') {
+            if ($recLama) { $recK['kesanggupan'] = null; $simpan(); }
+            out(kepulangan_payload($db, $sW, $sidW));
+        }
+        fail('Aksi tidak dikenal', 400);
     }
 
     /* ---------- daftar tagihan ---------- */
@@ -1285,7 +1521,55 @@ if ($p === 'wali') {
         ]);
     }
 
-    fail('Sub-resources tidak dikenal (ringkas | tagihan | mutasi)', 404);
+    fail('Sub-resources tidak dikenal (ringkas | tagihan | mutasi | kepulangan)', 404);
+}
+
+/* =========================================================
+ * KARTU KEPULANGAN (ADMIN) — daftar status seluruh santri + preview/unduh kartu
+ * GET p=kepulangan              daftar santri + status kepulangan (boleh_unduh = siap,
+ *                               admin tidak terkunci tanggal kepulangan)
+ * GET p=kepulangan&sid=<id>     payload 1 santri utk render/unduh kartu
+ * ========================================================= */
+if ($p === 'kepulangan') {
+    if ($method !== 'GET') { fail('Method tidak diizinkan', 405); }
+
+    $sidK = trim((string)($_GET['sid'] ?? ''));
+    if ($sidK !== '') {
+        $rawK = find_by_id($db['santri'], $sidK);
+        if (!$rawK) { fail('Data santri tidak ditemukan', 404); }
+        out(kepulangan_payload($db, santri_bersih($rawK, $db), $sidK));
+    }
+
+    $listK = [];
+    foreach (($db['santri'] ?? []) as $rawK) {
+        $sK = santri_bersih($rawK, $db);
+        $ev = kepulangan_eval($db, (string)$sK['id']);
+        $listK[] = [
+            'santri' => [
+                'id' => (string)$sK['id'], 'nis' => (string)$sK['nis'], 'nama' => (string)$sK['nama'],
+                'kelas' => (string)$sK['kelas'], 'asrama' => (string)$sK['asrama'],
+                'status' => (string)$sK['status'],
+            ],
+            'lunas'          => $ev['lunas'],
+            'siap'           => $ev['siap'],
+            'boleh_unduh'    => $ev['siap'],          /* admin: unduh tanpa terkunci tanggal */
+            'terkunci'       => $ev['terkunci'],
+            'rencana_ok'     => $ev['rencana_ok'],
+            'kesanggupan'    => $ev['kesanggupan'],
+            'jumlah_tagihan' => $ev['jumlah_tagihan'],
+            'jumlah_belum'   => $ev['jumlah_belum'],
+            'sisa_total'     => $ev['sisa_total'],
+            'alasan'         => $ev['alasan'],
+            'angsur_lewat'   => count(array_filter($ev['rows'], function ($r) { return !empty($r['angsur_lewat']); })),
+        ];
+    }
+    usort($listK, function ($a, $b) { return strcmp($a['santri']['nama'], $b['santri']['nama']); });
+    out([
+        'tanggal_kepulangan' => kepulangan_tgl_kunci($db),
+        'hari_ini'           => date('Y-m-d'),
+        'jumlah'             => count($listK),
+        'list'               => $listK,
+    ]);
 }
 
 /* =========================================================
@@ -1567,7 +1851,7 @@ if ($p === 'wa') {
 if ($p === 'pengaturan') {
     if ($method === 'GET') { out(pengaturan_versi($db['pengaturan'])); }
     if ($method === 'PUT') {
-        foreach (['nama_pesantren', 'alamat', 'kota', 'tahun_ajaran', 'logo_teks', 'nama_mudir', 'nama_bendahara', 'web', 'telp', 'wa_bridge_url', 'wa_bridge_key'] as $k) {
+        foreach (['nama_pesantren', 'alamat', 'kota', 'tahun_ajaran', 'logo_teks', 'nama_mudir', 'nama_bendahara', 'web', 'telp', 'wa_bridge_url', 'wa_bridge_key', 'tanggal_kepulangan'] as $k) {
             if (isset($body[$k])) { $db['pengaturan'][$k] = (string)$body[$k]; }
         }
         if (isset($body['saldo_awal'])) { $db['pengaturan']['saldo_awal'] = (float)$body['saldo_awal']; }

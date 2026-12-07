@@ -38,7 +38,7 @@ function db_file(): string {
 function db_kunci_tahun(): array {
     return ['jurnal', 'tagihan', 'pembayaran', 'transaksi', 'tarik_tunai',
             'pembagian', 'gaji', 'insentif_rekap', 'surat_terbit',
-            'santri', 'kreditur'];
+            'santri', 'kreditur', 'kepulangan'];
 }
 
 function db_tahun_dir(): string {
