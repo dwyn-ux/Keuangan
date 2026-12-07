@@ -76,6 +76,9 @@ let OFFSET_JAM = 0;
 function jamServer() { return new Date(Date.now() + OFFSET_JAM); }
 let TAHUN_AKTIF = 0;
 let TAHUN_DAFTAR = [];
+/* tahun yang benar-benar punya file data (server: p=tahun → ada[]) —
+   dipakai pilihan tahun informasi keuangan portal wali */
+let TAHUN_ADA = [];
 /* true = tahun aktif memakai saldo awal carry-over (2027 dst) — kolom saldo awal
    kas khusus di Data Santri dihitung server & input-nya dikunci */
 let TAHUN_CARRY = false;
@@ -407,6 +410,15 @@ $('#btnKeluar').onclick = () => logout();
 $('#waliKeluar').onclick = () => logout();
 /* dropdown tahun aktif (pojok kanan atas) */
 $('#tahunPilih').onchange = (e) => gantiTahun(e.target.value);
+/* pilihan tahun informasi keuangan di portal wali — baca saja, tahun aktif global tak berubah */
+$('#waliTahun').onchange = (e) => {
+  WALI_STATE.tahun = Number(e.target.value) || TAHUN_AKTIF;
+  /* buang filter periode/tanggal tahun lama supaya tidak menyaring kosong */
+  WALI_STATE.periode = ''; WALI_STATE.status = ''; WALI_STATE.dari = ''; WALI_STATE.sampai = '';
+  WALI_RINGKAS = null;
+  toast('Menampilkan informasi keuangan tahun ' + WALI_STATE.tahun);
+  navigate();
+};
 $('#sandiBannerBtn').onclick = () => { location.hash = '#/pengaturan'; setTimeout(() => { const f = $('#a-sandi-baru'); if (f) f.focus(); }, 400); };
 $('#sandiBannerX').onclick = () => { $('#sandiBanner').hidden = true; };
 
@@ -551,6 +563,7 @@ async function muatTahun() {
 function terapkanTahun(t) {
   TAHUN_AKTIF = Number(t && t.aktif) || TAHUN_AKTIF;
   TAHUN_DAFTAR = (t && Array.isArray(t.daftar)) ? t.daftar.map(Number) : TAHUN_DAFTAR;
+  TAHUN_ADA = (t && Array.isArray(t.ada)) ? t.ada.map(Number) : TAHUN_ADA;
   TAHUN_CARRY = !!(t && t.carry);
   TGL_ACUAN = String((t && t.tanggal) || '');
   /* selisih jam server − jam perangkat → semua jam UI pakai jamServer() */
@@ -569,6 +582,7 @@ function terapkanTahun(t) {
     }
     sel.hidden = peranUpj();   /* akun UPJ hanya membaca — ganti tahun = admin */
   }
+  if (typeof waliIsiTahun === 'function') waliIsiTahun();   /* dropdown tahun portal wali */
   gambarChipTanggal();
 }
 
@@ -11532,8 +11546,28 @@ const WALI_AKUN = [
   { k: 'tabungan',     ico: '🏦', nama: 'Tabungan',     key: 'tabungan' },
   { k: 'tagihan-lain', ico: '📄', nama: 'Tagihan Lain', key: 'tagihan_lain' }
 ];
-const WALI_STATE = { akun: 'uang-saku', arah: 'semua', periode: '', status: '', dari: '', sampai: '' };
+const WALI_STATE = { akun: 'uang-saku', arah: 'semua', periode: '', status: '', dari: '', sampai: '', tahun: 0 };
 let WALI_RINGKAS = null;
+
+/** Isi dropdown tahun informasi keuangan di header portal wali.
+    Opsi = daftar tahun sampai tahun aktif (tahun depan belum punya data).
+    Tahun terpilih disimpan ke WALI_STATE.tahun & dikirim sebagai &tahun= pada
+    semua data wali — TIDAK mengubah tahun aktif global (urusan admin). */
+function waliIsiTahun() {
+  const sel = $('#waliTahun');
+  if (!sel) return;
+  /* opsi: tahun sampai tahun aktif + tahun yang sudah punya file data
+     (mis. 2027 yang sudah disiapkan admin walau belum jadi tahun aktif) */
+  const ops = TAHUN_DAFTAR.filter(y => y <= TAHUN_AKTIF || TAHUN_ADA.includes(y));
+  const daftarStr = ops.join(',');
+  if (sel.dataset.daftar !== daftarStr) {
+    sel.innerHTML = ops.map(y => `<option value="${y}">${y}</option>`).join('');
+    sel.dataset.daftar = daftarStr;
+    sel.hidden = false;
+  }
+  if (!WALI_STATE.tahun || !ops.includes(WALI_STATE.tahun)) WALI_STATE.tahun = TAHUN_AKTIF;
+  if (sel.value !== String(WALI_STATE.tahun)) sel.value = String(WALI_STATE.tahun);
+}
 
 function waliMuat() {
   $('#waliContent').innerHTML = `<div class="empty"><div class="empty-ico">⏳</div><p>Memuat data…</p></div>`;
@@ -11545,6 +11579,7 @@ function waliGagal(e) {
 }
 async function waliAmbil(sub, params) {
   const q = new URLSearchParams(Object.assign({ sub: sub || 'ringkas' }, params || {}));
+  if (WALI_STATE.tahun) q.set('tahun', WALI_STATE.tahun);   /* tahun informasi keuangan pilihan wali */
   const d = await API.get('/api/wali?' + q.toString());
   if (d.santri && d.santri.nama) $('#waliNamaSantri').textContent = d.santri.nama;
   if (sub === 'ringkas' || !sub) WALI_RINGKAS = d;

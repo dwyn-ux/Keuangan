@@ -326,6 +326,18 @@ function db_tahun_daftar(): array {
     return array_values($out);
 }
 
+/** Tahun yang benar-benar punya file data — dipakai pilihan tahun informasi wali
+    supaya tahun tanpa data (mis. 2028 yang baru rentang daftar) tidak ditawarkan */
+function db_tahun_ada(): array {
+    $out = [];
+    foreach (glob(db_tahun_dir() . '/*.json') ?: [] as $f) {
+        $y = (int)basename($f, '.json');
+        if ($y >= TAHUN_PERTAMA) { $out[] = $y; }
+    }
+    sort($out);
+    return array_values($out);
+}
+
 /** Nama akun lama → nama baru (rename 2026) */
 function db_nama_akun_map(): array {
     return ['Pembagian Uang Saku' => 'Penarikan Uang Saku',
@@ -1252,8 +1264,11 @@ function db_saldo_awal_tahun(int $tahun): ?array {
 }
 
 /** Periode bulan acuan tahun aktif: tahun berjalan → bulan ini; tahun lain → bulan terakhir yang punya data */
-function db_periode_sekarang(array $db): string {
-    $t = db_tahun();
+/** Periode acuan — tahun $tahun bila diberikan (tampilan pilihan tahun wali),
+    else tahun aktif. Untuk tahun berjalan memakai bulan sekarang; tahun lampau →
+    periode terakhir yang punya data di tahun itu. */
+function db_periode_sekarang(array $db, ?int $tahun = null): string {
+    $t = $tahun ?? db_tahun();
     if ($t === (int)date('Y')) { return date('Y-m'); }
     $max = '';
     foreach (['transaksi' => 'tanggal', 'jurnal' => 'tanggal', 'tagihan' => 'periode'] as $kunci => $kolom) {

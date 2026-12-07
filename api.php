@@ -1058,6 +1058,9 @@ if ($p === 'pengguna') {
  * GET p=wali                                    ringkas: santri, saldo 3 akun, tagihan bulan ini
  * GET p=wali&sub=tagihan&periode=&status=       daftar tagihan + rekap per periode
  * GET p=wali&sub=mutasi&akun=uang-saku|tabungan|tagihan-lain&dari=&sampai=&arah=
+ * GET p=wali&tahun=<tahun>                      tampilkan informasi keuangan tahun tertentu
+ *        (read-only: data tahun tsb dibaca dari file tahunnya, TAHUN AKTIF GLOBAL
+ *         TIDAK berubah — wali bebas memilih tahun tanpa mengubah data pesantren)
  * Wali hanya melihat data santrinya sendiri — admin memakai &santri_id=
  * ========================================================= */
 function wali_tagihan_row(array $db, array $t, bool $riwayat = false): array {
@@ -1097,6 +1100,16 @@ if ($p === 'wali') {
     $sidW = $PERAN === 'wali' ? (string)$SESI['santri_id'] : trim((string)($_GET['santri_id'] ?? ''));
     if ($sidW === '' && $PERAN === 'wali') { fail('Akun wali ini belum terhubung ke santri — hubungi pengurus pesantren', 400); }
     if ($sidW === '') { fail('Parameter santri_id wajib diisi', 400); }
+
+    /* pilihan tahun informasi keuangan wali — baca file tahun terpilih tanpa
+       mengubah tahun aktif global (hanya admin yang boleh mengganti tahun aktif).
+       Harus SEBELUM pencarian santri: santri ikut tersimpan per tahun. */
+    $taunW = (int)($_GET['tahun'] ?? 0);
+    if ($taunW > 0 && $taunW !== db_tahun()) {
+        if (!in_array($taunW, db_tahun_daftar(), true)) { fail('Tahun tidak tersedia', 400); }
+        $db = db_baca($taunW);
+    }
+
     $rawW = find_by_id($db['santri'], $sidW);
     if (!$rawW) { fail('Data santri tidak ditemukan', 404); }
     $sW    = santri_bersih($rawW, $db);
@@ -1107,7 +1120,7 @@ if ($p === 'wali') {
 
     /* ---------- ringkas beranda ---------- */
     if ($subW === 'ringkas') {
-        $periode = db_periode_sekarang($db);
+        $periode = db_periode_sekarang($db, $taunW > 0 ? $taunW : null);
         $saldo = [
             'uang_saku'    => saldo_kas_khusus_santri($db, 'Uang Saku', $sidW, $namaW),
             'tabungan'     => saldo_kas_khusus_santri($db, 'Tabungan', $sidW, $namaW),
@@ -1198,7 +1211,7 @@ if ($p === 'wali') {
         out([
             'santri'       => ['id' => $sidW, 'nama' => $namaW, 'kelas' => (string)$sW['kelas']],
             'profil'       => $profil,
-            'periode_aktif'=> db_periode_sekarang($db),
+            'periode_aktif'=> db_periode_sekarang($db, $taunW > 0 ? $taunW : null),
             'filter'       => ['periode' => $periodeF, 'status' => $statusF],
             'rekap'        => $rekapList,
             'ringkas'      => ['jumlah' => count($semua), 'total' => $tot, 'dibayar' => $bayarTot, 'sisa' => $sisaTot],
@@ -1646,6 +1659,8 @@ if ($p === 'tahun') {
         out([
             'aktif'   => db_tahun(),
             'daftar'  => db_tahun_daftar(),
+            /* tahun yang punya file data — pilihan informasi keuangan wali */
+            'ada'     => db_tahun_ada(),
             'periode' => db_periode_sekarang($db),
             'tanggal' => db_tanggal_sekarang($db),
             /* jam server (WIB) — browser memakainya utk chip jam & fallback tanggal
@@ -1669,6 +1684,7 @@ if ($p === 'tahun') {
         out([
             'aktif'   => db_tahun(),
             'daftar'  => db_tahun_daftar(),
+            'ada'     => db_tahun_ada(),
             'periode' => db_periode_sekarang($db),
             'tanggal' => db_tanggal_sekarang($db),
             'waktu'   => date('c'),

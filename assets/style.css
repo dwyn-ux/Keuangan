@@ -1780,6 +1780,15 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 .wali-brand-t span { font-size: 11.5px; color: #bbdefb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wali-top .btn-icon { color: #fff; }
 .wali-top .btn-icon:hover { background: rgba(255,255,255,.16); color: #fff; }
+/* pemilih tahun informasi keuangan wali — putih transparan di atas header biru */
+.wali-tahun {
+  flex-shrink: 0; max-width: 96px; padding: 6px 7px; border-radius: 9px;
+  border: 1px solid rgba(255,255,255,.4); background: rgba(255,255,255,.15);
+  color: #fff; font-size: 13px; font-weight: 700; cursor: pointer;
+  appearance: auto;
+}
+.wali-tahun:focus { outline: 2px solid #fff; outline-offset: 1px; }
+.wali-tahun option { color: #1e293b; background: #fff; font-weight: 600; }
 .wali-body { flex: 1; padding: 16px 14px 26px; max-width: 640px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 .wali-body .card { margin-top: 0; }
 .wali-nav {
