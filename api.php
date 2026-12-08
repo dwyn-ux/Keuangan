@@ -514,6 +514,32 @@ function auth_publik(string $p, string $method, ?string $act, array $body): bool
     return false;
 }
 
+/** Validasi kunci server-to-server Portal Wali (header X-Portal-Key, min 16 karakter) */
+function portal_key_valid(array $db): bool {
+    $provided = trim((string)($_SERVER['HTTP_X_PORTAL_KEY'] ?? ''));
+    if ($provided === '') { return false; }
+
+    $candidates = [];
+    $envKey = trim((string)getenv('PORTAL_WALI_KEY'));
+    if ($envKey !== '') { $candidates[] = $envKey; }
+
+    $keyFile = __DIR__ . '/data/.portal_key';
+    if (is_file($keyFile) && is_readable($keyFile)) {
+        $fileKey = trim((string)@file_get_contents($keyFile));
+        if ($fileKey !== '') { $candidates[] = $fileKey; }
+    }
+
+    $cfgKey = trim((string)($db['pengaturan']['portal_wali_key'] ?? ''));
+    if ($cfgKey !== '') { $candidates[] = $cfgKey; }
+
+    foreach ($candidates as $expected) {
+        if (strlen($expected) >= 16 && hash_equals($expected, $provided)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** baris akun login tanpa hash sandi */
 function pengguna_bersih(array $u, array $db): array {
     $sid = (string)($u['santri_id'] ?? '');
@@ -769,12 +795,13 @@ function upj_otorisasi(string $p, string $method, array $body, ?string $id, arra
 }
 
 $publik = auth_publik($p, $method, $act, $body);
+$PORTAL_SERVICE = ($p === 'wali' && portal_key_valid($db));
 /* endpoint publik (bot WA / bootstrap kwitansi) tetap tertutup untuk sesi UPJ —
    tanpa sesi dibiarkan (memang untuk bot & layar login), dengan sesi UPJ ditolak */
 if ($publik && $AKSES_UPJ && in_array($p, ['wa', 'kwitansi', 'gaji'], true)) {
     fail('Maaf, akun UPJ hanya dapat mengakses Kas Khusus Keluar', 403);
 }
-if (!$publik) {
+if (!$publik && !$PORTAL_SERVICE) {
     if (!$SESI) { fail('Sesi berakhir — silakan login kembali', 401); }
     if ($AKSES_UPJ) {
         upj_otorisasi($p, $method, $body, $id, $db);
@@ -1358,10 +1385,6 @@ if ($p === 'wali') {
     /* POST hanya untuk simpan Kartu Kepulangan (sub=kepulangan) — sub lain baca-saja */
     if ($method !== 'GET' && !($method === 'POST' && $subW === 'kepulangan')) { fail('Method tidak diizinkan', 405); }
 
-    $sidW = $PERAN === 'wali' ? (string)$SESI['santri_id'] : trim((string)($_GET['santri_id'] ?? ''));
-    if ($sidW === '' && $PERAN === 'wali') { fail('Akun wali ini belum terhubung ke santri — hubungi pengurus pesantren', 400); }
-    if ($sidW === '') { fail('Parameter santri_id wajib diisi', 400); }
-
     /* pilihan tahun informasi keuangan wali — baca file tahun terpilih tanpa
        mengubah tahun aktif global (hanya admin yang boleh mengganti tahun aktif).
        Harus SEBELUM pencarian santri: santri ikut tersimpan per tahun. */
@@ -1371,7 +1394,53 @@ if ($p === 'wali') {
         $db = db_baca($taunW);
     }
 
-    $rawW = find_by_id($db['santri'], $sidW);
+    if ($subW === 'tahun') {
+        out(['tahun_aktif' => db_tahun(), 'tahun_daftar' => db_tahun_daftar()]);
+    }
+
+    if ($subW === 'santri-list') {
+        if (!$PORTAL_SERVICE && $PERAN !== 'admin') { fail('Hanya admin atau layanan portal yang boleh mengakses daftar santri', 403); }
+        $listS = [];
+        foreach (($db['santri'] ?? []) as $rawS) {
+            $sItem = santri_bersih($rawS, $db);
+            $listS[] = [
+                'id'     => (string)$sItem['id'],
+                'nis'    => (string)$sItem['nis'],
+                'nama'   => (string)$sItem['nama'],
+                'kelas'  => (string)$sItem['kelas'],
+                'asrama' => (string)$sItem['asrama'],
+                'no_wa'  => (string)$sItem['no_wa'],
+                'status' => (string)$sItem['status'],
+            ];
+        }
+        usort($listS, function ($a, $b) { return strcmp($a['nama'], $b['nama']); });
+        out([
+            'tahun_aktif'  => db_tahun(),
+            'tahun_daftar' => db_tahun_daftar(),
+            'jumlah'       => count($listS),
+            'list'         => $listS,
+        ]);
+    }
+
+    $isWaliSession = (!$PORTAL_SERVICE && $PERAN === 'wali');
+    $sidW = $isWaliSession ? (string)$SESI['santri_id'] : trim((string)($_GET['santri_id'] ?? ''));
+    $nisW = $isWaliSession ? '' : trim((string)($_GET['nis'] ?? ''));
+
+    if ($sidW === '' && $nisW === '' && $isWaliSession) { fail('Akun wali ini belum terhubung ke santri — hubungi pengurus pesantren', 400); }
+    if ($sidW === '' && $nisW === '') { fail('Parameter santri_id atau nis wajib diisi', 400); }
+
+    $rawW = null;
+    if ($sidW !== '') {
+        $rawW = find_by_id($db['santri'], $sidW);
+    } elseif ($nisW !== '') {
+        foreach (($db['santri'] ?? []) as $candS) {
+            if (trim((string)($candS['nis'] ?? '')) === $nisW) {
+                $rawW = $candS;
+                $sidW = (string)$candS['id'];
+                break;
+            }
+        }
+    }
     if (!$rawW) { fail('Data santri tidak ditemukan', 404); }
     $sW    = santri_bersih($rawW, $db);
     $namaW = (string)$sW['nama'];

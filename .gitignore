@@ -1,6 +1,7 @@
 # Data runtime — dibuat otomatis oleh aplikasi
 data/db.json
 data/*.tmp
+data/.portal_key
 *.tmp
 data/wa.json
 data/pembagian/
