@@ -42,9 +42,10 @@ function linkAuth(u) {
 
 const API = {
   get: (u) => fetch(apiUrl(u)).then(h),
-  post: (u, b) => fetch(apiUrl(u), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(h),
-  put: (u, b) => fetch(apiUrl(u), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(h),
-  del: (u) => fetch(apiUrl(u), { method: 'DELETE' }).then(h)
+  /* setiap mutasi mereset cache referensi jurnal (JREF) supaya data baru langsung terpakai */
+  post: (u, b) => fetch(apiUrl(u), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(h).then(r => { JREF.t = 0; return r; }),
+  put: (u, b) => fetch(apiUrl(u), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(h).then(r => { JREF.t = 0; return r; }),
+  del: (u) => fetch(apiUrl(u), { method: 'DELETE' }).then(h).then(r => { JREF.t = 0; return r; })
 };
 async function h(r) {
   const t = await r.json().catch(() => ({}));
@@ -799,6 +800,9 @@ let JNOM_OVR = {};
 /* bukti jurnal: foto transfer (kas masuk), foto nota & tanda tangan penerima (kas keluar) */
 let JB64 = { transfer: '', nota: '', ttd: '' };
 let JHAPUS = { transfer: false, nota: false, ttd: false };
+/* cache referensi form jurnal (santri, kolom custom, akun, kreditur) — TTL 60 dtk,
+   direset otomatis oleh API.post/put/del supaya data hasil simpan langsung terpakai */
+let JREF = { t: 0, santri: null, custom: null, akun: null, kred: null };
 
 function akunDariTagihanJS(key, custom) {
   if (!key) return '';
@@ -1246,6 +1250,22 @@ function modalTandaTangan(onPakai) {
   };
 }
 
+/** Referensi form jurnal (santri, kolom custom, akun, kreditur) — di-cache sesi,
+    direfresh tiap 60 dtk & setiap ada mutasi (lihat API.post/put/del) supaya
+    ganti tab masuk↔keluar tidak menarik ulang 4 daftar statis tiap kali. */
+async function jurnalRefs() {
+  if (JREF.santri && Date.now() - JREF.t < 60000) return JREF;
+  const [santri, custom, akun, kred] = await Promise.all([
+    API.get('/api/santri'),
+    API.get('/api/kolom-custom'),
+    API.get('/api/akun'),
+    /* daftar nama kreditur — utk datalist field Nama Kreditur (akun Hutang) */
+    API.get('/api/kreditur?act=daftar').then(r => (r && r.list) || []).catch(() => [])
+  ]);
+  JREF = { t: Date.now(), santri, custom, akun, kred };
+  return JREF;
+}
+
 async function pageJurnal() {
   const f = Object.assign({ dari: '', sampai: '', q: '', jenis_transaksi: 'semua', tanggal: '', arah: 'masuk', entryOnly: false }, STATE.jurnal);
   f.arah = f.arah === 'keluar' ? 'keluar' : 'masuk';
@@ -1265,23 +1285,26 @@ async function pageJurnal() {
   /* nomor BKK berikutnya mengikuti sumber dana preset (kas khusus → seri US/TAB/TL terpisah) */
   const cfgAwal  = MUTASI_CFG[f.preset || ''] || null;
   const sumber0  = (!masuk && cfgAwal) ? cfgAwal.akun : '';
-  const [list, santri, custom, next, akun, kred, lapTahun] = await Promise.all([
-    API.get('/api/jurnal' + (qs.toString() ? '?' + qs : '')),
-    API.get('/api/santri'),
-    API.get('/api/kolom-custom'),
+  /* Entry Jurnal tanpa mode edit cukup butuh ringkasan (act=stat) — daftar baris penuh
+     (bisa sangat banyak) hanya diambil utk mode riwayat & saat membuka edit. */
+  const perluDaftar = !hanyaEntry || !!JEDIT;
+  let [listR, statR, next, lapTahun, refs] = await Promise.all([
+    perluDaftar ? API.get('/api/jurnal' + (qs.toString() ? '?' + qs : '')) : Promise.resolve(null),
+    perluDaftar ? Promise.resolve(null) : API.get('/api/jurnal?act=stat' + (qs.toString() ? '&' + qs : '')),
     API.get('/api/jurnal?act=next&arah=' + f.arah + (sumber0 ? '&sumber=' + encodeURIComponent(sumber0) : '')),
-    API.get('/api/akun'),
-    /* daftar nama kreditur — utk datalist field Nama Kreditur (akun Hutang / Biaya Angsuran Hutang) */
-    API.get('/api/kreditur?act=daftar').then(r => (r && r.list) || []).catch(() => []),
     /* total kas masuk tahun berjalan — utk kartu BKM Tahun Ini */
-    masuk ? API.get('/api/laporan?dari=' + thn + '-01-01&sampai=' + thn + '-12-31').catch(() => null) : Promise.resolve(null)
+    masuk ? API.get('/api/laporan?dari=' + thn + '-01-01&sampai=' + thn + '-12-31').catch(() => null) : Promise.resolve(null),
+    jurnalRefs()
   ]);
-  JLIST = list; JSANTRI = santri; JCUSTOM = custom; JAKUN = akun; JKREDITUR = kred;
+  if (Array.isArray(statR)) { listR = statR; statR = null; }   /* server lama tanpa act=stat membalas daftar penuh */
+  const list = listR || [];
+  const st = statR;
+  JLIST = list; JSANTRI = refs.santri; JCUSTOM = refs.custom; JAKUN = refs.akun; JKREDITUR = refs.kred;
   JNO_AUTO = false;   // dinyalakan lagi setelah render bila field No BKK masih otomatis
 
-  const per = { Cas: 0, BRI: 0, BSI: 0, BPD: 0 };
-  list.forEach(j => { per[j.jenis_transaksi] = (per[j.jenis_transaksi] || 0) + (Number(j.nominal) || 0); });
-  const total = list.reduce((a, j) => a + (Number(j.nominal) || 0), 0);
+  const per = st ? Object.assign({ Cas: 0, BRI: 0, BSI: 0, BPD: 0 }, st.per) : { Cas: 0, BRI: 0, BSI: 0, BPD: 0 };
+  const total = st ? (Number(st.total) || 0) : list.reduce((a, j) => a + (Number(j.nominal) || 0), 0);
+  const jumlah = st ? (Number(st.jumlah) || 0) : list.length;
   const badgeJenis = (v) => `<span class="badge ${v === 'Cas' ? 'cash' : 'bank'}${['BRI', 'BSI', 'BPD'].includes(v) ? ' bank-' + String(v).toLowerCase() : ''}">${esc(v)}</span>`;
   const noVch = masuk ? (next.no_bkm || '') : (next.no_bkk || '');
 
@@ -1289,12 +1312,12 @@ async function pageJurnal() {
   $('#content').innerHTML = `
     <div class="grid grid-4">
       ${masuk ? `
-      <div class="stat saldo"><div class="stat-ico">💰</div><div class="stat-label">Total Pemasukan</div><div class="stat-value" style="font-size:19px">${fmt(total)}</div><div class="stat-sub">${list.length} entry jurnal</div></div>
+      <div class="stat saldo"><div class="stat-ico">💰</div><div class="stat-label">Total Pemasukan</div><div class="stat-value" style="font-size:19px">${fmt(total)}</div><div class="stat-sub">${jumlah} entry jurnal</div></div>
       <div class="stat"><div class="stat-ico">💵</div><div class="stat-label">Cas</div><div class="stat-value" style="font-size:19px">${fmt(per.Cas)}</div></div>
       <div class="stat"><div class="stat-ico">🏦</div><div class="stat-label">Transfer Bank</div><div class="stat-value" style="font-size:19px">${fmt(per.BRI + per.BSI + per.BPD)}</div><div class="stat-sub">BRI ${fmt(per.BRI)} · BSI ${fmt(per.BSI)} · BPD ${fmt(per.BPD)}</div></div>
       <div class="stat iuran"><div class="stat-ico">📒</div><div class="stat-label">BKM Tahun Ini</div><div class="stat-value">${(next.no_bkm || '').split('/').pop()}</div><div class="stat-sub">nomor berikutnya: ${esc(next.no_bkm || '-')}<br>jumlah kas masuk: <strong class="pos">${lapTahun && lapTahun.ringkas ? fmt(lapTahun.ringkas.masuk) : '-'}</strong></div></div>`
       : `
-      <div class="stat saldo"><div class="stat-ico">💸</div><div class="stat-label">Total Pengeluaran</div><div class="stat-value" style="font-size:19px">${fmt(total)}</div><div class="stat-sub">${list.length} entry jurnal</div></div>
+      <div class="stat saldo"><div class="stat-ico">💸</div><div class="stat-label">Total Pengeluaran</div><div class="stat-value" style="font-size:19px">${fmt(total)}</div><div class="stat-sub">${jumlah} entry jurnal</div></div>
       <div class="stat"><div class="stat-ico">💵</div><div class="stat-label">Cas</div><div class="stat-value" style="font-size:19px">${fmt(per.Cas)}</div></div>
       <div class="stat"><div class="stat-ico">🏦</div><div class="stat-label">Transfer Bank</div><div class="stat-value" style="font-size:19px">${fmt(per.BRI + per.BSI + per.BPD)}</div><div class="stat-sub">BRI ${fmt(per.BRI)} · BSI ${fmt(per.BSI)} · BPD ${fmt(per.BPD)}</div></div>
       <div class="stat iuran"><div class="stat-ico">📒</div><div class="stat-label">BKK Tahun Ini</div><div class="stat-value" id="j-bkk-v">${(next.no_bkk || '').split('/').pop()}</div><div class="stat-sub" id="j-bkk-s">nomor berikutnya: ${esc(next.no_bkk || '-')}${sumber0 ? '<br>seri kas khusus <strong>' + esc((next.no_bkk || '').split('/')[1] || '') + '</strong> (terpisah)' : ''}</div></div>`}
@@ -1328,7 +1351,7 @@ async function pageJurnal() {
           <div class="field"><label>No BKM</label><input id="j-bkm" value="${esc(next.no_bkm || '')}" placeholder="otomatis"></div>
           <div class="field grow" id="j-f-nama"><label id="j-lbl-nama">Nama Santri / Manual</label>
             <input id="j-nama" list="dl-santri" placeholder="pilih dari data santri… atau ketik nama lain (donatur, dst)" autocomplete="off">
-            <datalist id="dl-santri">${santri.map(s => `<option value="${esc(s.nama)}">${esc(s.kelas)}</option>`).join('')}</datalist>
+            <datalist id="dl-santri">${JSANTRI.map(s => `<option value="${esc(s.nama)}">${esc(s.kelas)}</option>`).join('')}</datalist>
             <datalist id="dl-kreditur">${JKREDITUR.map(k => `<option value="${esc(k.nama)}">${esc(k.catatan || 'kreditur terdaftar')}</option>`).join('')}</datalist>
           </div>
           <div class="field"><label>Kelas</label><input id="j-kelas" placeholder="-"></div>
@@ -1399,7 +1422,7 @@ async function pageJurnal() {
           <div class="field"><label>No BKK</label><input id="j-bkk" value="${esc(next.no_bkk || '')}" placeholder="otomatis"></div>
           <div class="field grow" id="j-f-nama-k" hidden><label id="j-lbl-nama-k">Nama Santri</label>
             <input id="j-nama" list="dl-santri-k" placeholder="pilih nama santri dari data…" autocomplete="off">
-            <datalist id="dl-santri-k">${santri.map(s => `<option value="${esc(s.nama)}">${esc(s.kelas)}</option>`).join('')}</datalist>
+            <datalist id="dl-santri-k">${JSANTRI.map(s => `<option value="${esc(s.nama)}">${esc(s.kelas)}</option>`).join('')}</datalist>
             <datalist id="dl-kreditur">${JKREDITUR.map(k => `<option value="${esc(k.nama)}">${esc(k.catatan || 'kreditur terdaftar')}</option>`).join('')}</datalist>
             <span class="hint muted" id="j-saldo-k"></span>
           </div>
@@ -1505,6 +1528,7 @@ async function pageJurnal() {
     if (f.arah === b.dataset.arah) return;
     JEDIT = null; JCUR = null;
     STATE.jurnal.arah = b.dataset.arah;
+    $$('#content .tab[data-arah]').forEach(t => t.classList.toggle('on', t === b));   // umpan balik instan
     pageJurnal();
   });
 
@@ -11290,6 +11314,7 @@ async function pageAkun() {
   const upjList = list.filter(x => x.peran === 'upj');
   const barisWali = wali.length ? wali.map(u => `
     <tr>
+      <td class="no-print"><input type="checkbox" data-pilih="${esc(u.id)}" aria-label="Tandai ${esc(u.nama)}"></td>
       <td><strong>${esc(u.nama)}</strong><br><small class="muted">@${esc(u.username)}</small></td>
       <td>${esc(u.nama_santri || '—')}${u.kelas ? `<br><small class="muted">${esc(u.kelas)}</small>` : ''}</td>
       <td class="wali-sandi" title="Kata sandi tersimpan — tampil untuk admin">${esc(u.sandi_tampil || '••••••••')}</td>
@@ -11300,7 +11325,7 @@ async function pageAkun() {
         <button class="btn btn-sm" data-edit="${esc(u.id)}">Ubah</button>
         <button class="btn btn-sm btn-danger" data-hapus="${esc(u.id)}">Hapus</button>
       </td>
-    </tr>`).join('') : `<tr><td colspan="5" class="muted">Belum ada akun wali. Pakai tombol <strong>Daftar Login Wali</strong> untuk membuat sekaligus untuk semua santri ber-no HP.</td></tr>`;
+    </tr>`).join('') : `<tr><td colspan="6" class="muted">Belum ada akun wali. Pakai tombol <strong>Daftar Login Wali</strong> untuk membuat sekaligus untuk semua santri ber-no HP.</td></tr>`;
 
   const barisUpj = upjList.length ? upjList.map(u => `
     <tr>
@@ -11321,6 +11346,7 @@ async function pageAkun() {
         <div class="flex" style="gap:8px;flex-wrap:wrap">
           <button class="btn btn-sm btn-primary" id="a-daftar-wali" title="Buat akun wali untuk semua santri ber-no HP — username = no HP, sandi baku 12345678, dikirim via WhatsApp">📋 Daftar Login Wali</button>
           <button class="btn btn-sm" id="a-kirim-wali" title="Setel ulang sandi semua akun wali ke 12345678 lalu kirim ke wali via WhatsApp">📤 Kirim Sandi Semua Wali</button>
+          <button class="btn btn-sm btn-danger" id="a-hapus-pilih" title="Hapus semua akun wali yang ditandai di tabel — akun admin &amp; UPJ tidak ikut terhapus">🗑 Hapus Ditandai (<span id="a-jml-pilih">0</span>)</button>
           <button class="btn btn-sm" id="a-tambah">＋ Akun Satuan</button>
           <button class="btn btn-sm" id="a-tambah-upj">＋ Akun UPJ</button>
         </div>
@@ -11353,7 +11379,7 @@ async function pageAkun() {
 
         <div class="table-wrap" style="margin-top:16px">
           <table>
-            <thead><tr><th>Akun Wali</th><th>Santri</th><th>Kata Sandi</th><th>Status</th><th class="no-print" style="text-align:right">Aksi</th></tr></thead>
+            <thead><tr><th class="no-print" style="width:36px"><input type="checkbox" id="a-pilih-semua" title="Tandai semua akun wali"></th><th>Akun Wali</th><th>Santri</th><th>Kata Sandi</th><th>Status</th><th class="no-print" style="text-align:right">Aksi</th></tr></thead>
             <tbody>${barisWali}</tbody>
           </table>
         </div>
@@ -11391,6 +11417,24 @@ async function pageAkun() {
   $('#a-tambah-upj').onclick = () => formAkunUpj(null, list, () => pageAkun());
   $('#a-daftar-wali').onclick = () => daftarLoginWali(list, () => pageAkun());
   $('#a-kirim-wali').onclick = () => kirimSandiWali('', '', () => pageAkun());
+
+  /* --- tandai (checkbox) + hapus massal akun wali yang dipilih --- */
+  const sinkronPilih = () => {
+    const n = $$('[data-pilih]:checked', box).length, totalP = $$('[data-pilih]', box).length;
+    const jm = $('#a-jml-pilih'); if (jm) jm.textContent = n;
+    const sm = $('#a-pilih-semua');
+    if (sm) { sm.checked = totalP > 0 && n === totalP; sm.indeterminate = n > 0 && n < totalP; }
+  };
+  const smSemua = $('#a-pilih-semua');
+  if (smSemua) smSemua.onchange = () => { $$('[data-pilih]', box).forEach(c => { c.checked = smSemua.checked; }); sinkronPilih(); };
+  $$('[data-pilih]', box).forEach(c => c.onchange = sinkronPilih);
+  $('#a-hapus-pilih').onclick = async () => {
+    const ids = $$('[data-pilih]:checked', box).map(c => c.dataset.pilih);
+    if (!ids.length) return toast('Belum ada akun wali yang ditandai', 'error');
+    if (!confirm(`Hapus ${ids.length} akun wali yang ditandai?\n\nSantri terkait tidak bisa lagi membuka portal. Akun admin & UPJ tidak ikut terhapus.`)) return;
+    try { const r = await API.post('/api/pengguna', { act: 'hapus-pilih', ids }); toast(r.pesan); pageAkun(); }
+    catch (e) { toast(e.message, 'error'); }
+  };
 
   $$('[data-kirim]', box).forEach(b => b.onclick = () => {
     const u = list.find(x => x.id === b.dataset.kirim);

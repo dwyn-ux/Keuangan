@@ -797,6 +797,7 @@ if ($SESI && (string)($SESI['peran'] ?? '') === 'admin' && $p !== 'gdrive') {
  * POST   p=pengguna {peran, username, sandi, nama, santri_id, aktif}
  * POST   p=pengguna {act:'daftar-wali', kirim}          daftar login wali massal (username = no HP, sandi baku 12345678)
  * POST   p=pengguna {act:'kirim-akun', id|semua:true}   kirim kredensial via WhatsApp (sandi diset ulang ke 12345678)
+ * POST   p=pengguna {act:'hapus-pilih', ids:[…]}        hapus massal akun wali yang ditandai (hanya peran wali)
  * PUT    p=pengguna&id=USN-00001 {…}      ubah (sandi opsional)
  * DELETE p=pengguna&id=USN-00001          hapus
  * ========================================================= */
@@ -812,6 +813,26 @@ if ($p === 'pengguna') {
             return strcasecmp($a['nama_santri'] ?: $a['nama'], $b['nama_santri'] ?: $b['nama']);
         });
         out(['list' => $list, 'jumlah' => count($list)]);
+    }
+
+    /* ---------- HAPUS MASSAL AKUN WALI (tandai di tabel) ----------
+     * POST p=pengguna {act:'hapus-pilih', ids:[USN-…]} → hanya peran wali yang ikut terhapus;
+     * id admin/UPJ dilewati; bila tak ada satu pun wali yang cocok → 400. */
+    if ($method === 'POST' && (string)($body['act'] ?? '') === 'hapus-pilih') {
+        auth_admin($db);
+        $idsH = (isset($body['ids']) && is_array($body['ids'])) ? $body['ids'] : [];
+        $setH = [];
+        foreach ($idsH as $idH) { $setH[(string)$idH] = true; }
+        if (!$setH) { fail('Belum ada akun wali yang ditandai'); }
+        $sisaH = []; $dihapusH = 0;
+        foreach (($db['pengguna'] ?? []) as $uH) {
+            if (isset($setH[(string)($uH['id'] ?? '')]) && (string)($uH['peran'] ?? '') === 'wali') { $dihapusH++; continue; }
+            $sisaH[] = $uH;
+        }
+        if ($dihapusH === 0) { fail('Tidak ada akun wali yang cocok dengan tandaan'); }
+        $db['pengguna'] = $sisaH;
+        db_save($db);
+        out(['ok' => true, 'dihapus' => $dihapusH, 'pesan' => $dihapusH . ' akun wali dihapus']);
     }
 
     /* ---------- DAFTAR LOGIN WALI MASSAL + KIRIM KREDENSIAL WHATSAPP ----------
@@ -2661,6 +2682,19 @@ if ($p === 'jurnal') {
                 }
                 return false;
             }));
+        }
+        /* ringkasan utk kartu statistik Entry Jurnal — satu pass, tanpa mengirim seluruh baris */
+        if ($act === 'stat') {
+            $totalS = 0.0; $jumlahS = 0;
+            $perS = ['Cas' => 0, 'BRI' => 0, 'BSI' => 0, 'BPD' => 0];
+            foreach ($list as $xS) {
+                $nS = (float)($xS['nominal'] ?? 0);
+                $totalS += $nS;
+                $jumlahS++;
+                $jtS = (string)($xS['jenis_transaksi'] ?? 'Cas');
+                if (isset($perS[$jtS])) { $perS[$jtS] += $nS; }
+            }
+            out(['total' => $totalS, 'jumlah' => $jumlahS, 'per' => $perS]);
         }
         $out = [];
         foreach ($list as $x) {
