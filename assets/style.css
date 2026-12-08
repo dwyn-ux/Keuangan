@@ -2087,7 +2087,7 @@ body.mode-wali .toast.error { background: var(--red); color: #fff; }
   color: #0d47a1; margin: 12px 0 10px;
 }
 .kk-identitas {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
   background: #f2f7fe; border: 1px solid #c9dcf5; border-radius: 8px;
   padding: 9px 12px; margin-bottom: 10px;
 }
@@ -2187,7 +2187,6 @@ body.mode-wali .toast.error { background: var(--red); color: #fff; }
 @media (max-width: 560px) {
   .wali-kk-baris { flex-direction: column; }
   .wali-kk-aksi { justify-content: flex-start; }
-  .kk-identitas { grid-template-columns: repeat(2, 1fr); }
   .kk-status { grid-template-columns: 1fr; }
   .kk-kartu { padding: 14px 14px 12px; }
 }
