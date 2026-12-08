@@ -4757,13 +4757,13 @@ function slipHTML(b, it, elId) {
         </tbody>
       </table>
 
-      <footer class="surat-ttd">
+      <footer class="surat-ttd bk-ttd">
         <div class="bk-ttd-kiri">
           <div class="bk-h">Mengetahui</div>
           <div class="bk-dua">
             <div class="bk-satu">
               <div class="bk-jab">Mudir</div>
-              <div class="st-ttd-ruang">${set.ttd_mudir ? `<img src="${esc(set.ttd_mudir)}" alt="TTD Mudir">` : ''}</div>
+              <div class="st-ttd-ruang">${set.ttd_mudir ? `<img src="${esc(set.ttd_mudir)}" alt="TTD Mudir">` : ''}${set.cap ? `<img class="bk-cap" src="${esc(set.cap)}" alt="Cap Pesantren">` : ''}</div>
               <div class="st-nama">${esc(set.nama_mudir || '-')}</div>
             </div>
             <div class="bk-satu">

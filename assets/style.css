@@ -1668,6 +1668,29 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 .bk-jab { font-weight: 600; font-size: 12.5px; }
 .bk-dua { display: flex; gap: 30px; justify-content: center; }
 .bk-satu { min-width: 148px; }
+/* Slip gaji — baris tanda tangan DIBATASI selebar tabel: blok kiri+kanan dipaksa
+   muat (min-width 0, gambar ikut menyusut) supaya tepi kanan "Diterima" sejajar
+   dengan tepi tabel, bukan meluber keluar saat nama/tanda tangan lebar. */
+.bk-ttd { gap: 16px; }
+.bk-ttd .bk-ttd-kiri, .bk-ttd .bk-ttd-kanan { min-width: 0; }
+.bk-ttd .bk-satu { min-width: 110px; }
+.bk-ttd .bk-dua { gap: 16px; }
+.bk-ttd .bk-ttd-kanan { min-width: 150px; }
+.bk-ttd .st-ttd-ruang img { max-width: 100%; }
+/* Stempel pesantren MENIMPA tanda tangan Mudir (di tengah ruang tanda tangan) */
+.bk-ttd .st-ttd-ruang { position: relative; }
+.bk-ttd .st-ttd-ruang .bk-cap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-height: 70px;
+  max-width: 118px;
+  object-fit: contain;
+  opacity: .92;
+  z-index: 2;
+  pointer-events: none;
+}
 
 @media print {
   .surat {
@@ -1685,6 +1708,7 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
   .surat-ttd { margin-top: 22px; }
   .st-ttd-ruang { height: 64px; }
   .st-ttd-cap .st-cap { max-height: 66px; max-width: 96px; }
+  .bk-ttd .st-ttd-ruang .bk-cap { max-height: 64px; max-width: 104px; }
   .st-inline { border-bottom: none !important; background: transparent !important; }
 }
 
