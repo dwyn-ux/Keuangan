@@ -8714,7 +8714,7 @@ async function lapKwitansi(dari, sampai, set, arah, mode, kumpul) {
     const grp = {};
     (jr || []).filter(x => !jurnalKasKhusus(x)).forEach(x => {
       const no = String(x.no_bkk || '(tanpa nomor)');
-      if (!grp[no]) grp[no] = { no_bkk: no, tanggal: String(x.tanggal), nominal: 0, akun: '', sumber_dana: '', keterangan: '', dibayarkan: '', buki_nota: '', ttd_penerima: '' };
+      if (!grp[no]) grp[no] = { no_bkk: no, tanggal: String(x.tanggal), nominal: 0, akun: '', sumber_dana: '', keterangan: '', dibayarkan: '', bukti_nota: '', ttd_penerima: '' };
       const g = grp[no];
       if (String(x.tanggal) < g.tanggal) { g.tanggal = String(x.tanggal); }
       g.nominal += Number(x.nominal) || 0;
@@ -8722,7 +8722,7 @@ async function lapKwitansi(dari, sampai, set, arah, mode, kumpul) {
       if (!g.sumber_dana && x.sumber_dana) { g.sumber_dana = String(x.sumber_dana); }
       if (!g.keterangan && x.keterangan) { g.keterangan = String(x.keterangan); }
       if (!g.dibayarkan) { g.dibayarkan = String(x.dibayarkan || x.nama || ''); }
-      if (!g.buki_nota && x.bukti_nota) { g.buki_nota = String(x.bukti_nota); }
+      if (!g.bukti_nota && x.bukti_nota) { g.bukti_nota = String(x.bukti_nota); }
       if (!g.ttd_penerima && x.ttd_penerima) { g.ttd_penerima = String(x.ttd_penerima); }
     });
     keluar = Object.keys(grp).map(k => grp[k])
