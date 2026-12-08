@@ -1127,7 +1127,7 @@ async function cetakKwitansiTerakhir() {
     ]);
     const it = (r.list || [])[0];
     if (!it) return toast('Belum ada kas masuk (BKM) untuk dicetak', 'error');
-    await cetakKwitansiCanvas(() => kwitansiCanvas(it, set));
+    await cetakKwitansiCanvas(() => kwitansiCanvas(it, set), true);
     toast('Mencetak kwitansi ' + it.no_bkm);
   } catch (e) { toast('Gagal mencetak kwitansi: ' + (e && e.message ? e.message : e), 'error'); }
 }
@@ -9292,8 +9292,6 @@ function kwReceiptHTML(x, set) {
         <div class="kw2-quote">
           <div class="kw2-ar1">جزاك الله خيرًا</div>
           <div class="kw2-ar2">Jazakallahu Khairan</div>
-          <div class="kw2-ar3">الْمَالُ وَالْبَنُونَ زِينَةُ الْحَيَاةِ الدُّنْيَا وَالْبَاقِيَاتُ الصَّالِحَاتُ خَيْرٌ عِنْدَ رَبِّكَ ثَوَابًا وَخَيْرٌ أَمَلًا</div>
-          <div class="kw2-id">"Harta dan anak-anak adalah perhiasan kehidupan dunia tetapi amalan-amalan yang kekal lagi saleh adalah lebih baik pahalanya di sisi Tuhanmu serta lebih baik untuk menjadi harapan." (QS. Al-Kahf: 46)</div>
         </div>
         <div class="kw2-sign">
           <div class="kw2-tgl">${esc([set.kota, tglPanjang(x.tanggal)].filter(Boolean).join(', '))}</div>
@@ -9350,11 +9348,12 @@ async function kwitansiCanvas(x, set, _W, _imgs, _k) {
   const INK = '#111', INK2 = '#333', PAPER = '#ffffff';
   const S = 2;
   /* Lebar kanvas diturunkan dari ukuran font cetak: badan teks 13,5 px harus tercetak
-     10 pt pada lebar isi A4 186 mm (margin @page 12 mm) → 13,5 × 186 / (10 × 0,352778)
-     ≈ 712 px. Karena tinggi isi ikut membesar saat kanvas sempit, tinggi cetak dijaga
-     ≤ 273 mm (tinggi isi A4) — kalau meluber, lebar dinaikkan sehingga font menyusut
-     sedikit di bawah 10 pt (tak pernah sebaliknya). */
-  const MM_PT = 0.352778, LEBAR_CETAK = 186, TINGGI_CETAK = 273;
+     10 pt pada lebar isi A4 LANSKAP 273 mm (margin @page 12 mm) → 13,5 × 273 / (10 × 0,352778)
+     ≈ 1043 px — kwitansi berbentuk persegi panjang ke samping. Karena tinggi isi ikut
+     membesar saat kanvas sempit, tinggi cetak dijaga ≤ 186 mm (tinggi isi A4 lanskap) —
+     kalau meluber, lebar dinaikkan sehingga font menyusut sedikit di bawah 10 pt
+     (tak pernah sebaliknya). */
+  const MM_PT = 0.352778, LEBAR_CETAK = 273, TINGGI_CETAK = 186;
   const FON_BADAN = 13.5, PT_CETAK = 10;
   const W = _W !== undefined ? _W
     : Math.round(FON_BADAN * LEBAR_CETAK / (PT_CETAK * MM_PT));
@@ -9471,7 +9470,7 @@ async function kwitansiCanvas(x, set, _W, _imgs, _k) {
     let wJ = 0;
     for (const c of judul) wJ += g.measureText(c).width + spJ;
     wJ -= spJ;
-    const lineY = y + 16 + 13;
+    const lineY = y + 12 + 12;
     const dL = cxC - wJ / 2 - 16, dR = cxC + wJ / 2 + 16;
     garis(L, lineY, dL - 6, lineY, 2, INK);
     garis(dR + 6, lineY, R, lineY, 2, INK);
@@ -9480,18 +9479,18 @@ async function kwitansiCanvas(x, set, _W, _imgs, _k) {
     setFont({ ...fJ, align: 'left', color: INK });
     let tx = cxC - wJ / 2;
     for (const c of judul) { g.fillText(c, tx, lineY + 9); tx += g.measureText(c).width + spJ; }
-    y += 16 + 25;
-    txt('P E N E R I M A A N', cxC, y + 3 + 10, { bold: true, size: 10.5, align: 'center', color: INK });
-    y += 3 + 13;
+    y += 12 + 22;
+    txt('P E N E R I M A A N', cxC, y + 2 + 9, { bold: true, size: 10.5, align: 'center', color: INK });
+    y += 2 + 12;
   }
 
   /* ---------- judul section ---------- */
   {
     const sec = 'Keterangan dan Rincian', fSec = { bold: true, size: 14.5, color: INK };
-    const lnY = y + 10 + 14 + 7;
-    txt(sec, cxC, y + 10 + 14, { ...fSec, align: 'center' });
+    const lnY = y + 8 + 12 + 6;
+    txt(sec, cxC, y + 8 + 12, { ...fSec, align: 'center' });
     garis(L, lnY, R, lnY, 1, INK);
-    y += 10 + 17 + 15;
+    y += 8 + 14 + 10;
   }
 
   /* ---------- blok info (Nama/Kelas · Ket/Via) ---------- */
@@ -9499,10 +9498,10 @@ async function kwitansiCanvas(x, set, _W, _imgs, _k) {
   const v1W = tblW * 0.38;
   const c1k = L, c1c = L + 78, c1v = L + 90;
   const c2k = L + 78 + 12 + v1W + 14, c2c = c2k + 78, c2v = c2k + 90;
-  const rowH = 26;
+  const rowH = 21;
   {
     const infoTop = y + 2;
-    const infoH = 5 + rowH * 2 + 5;
+    const infoH = 4 + rowH * 2 + 4;
     kotak(L, infoTop, tblW, infoH, PAPER);
     const infoRow = (lbl, val, lx, colonX, vx, vW, base) => {
       txt(lbl, lx, base, { bold: true, size: 13.5, color: INK });
@@ -9510,15 +9509,15 @@ async function kwitansiCanvas(x, set, _W, _imgs, _k) {
       const o = { size: 13.5, color: INK };
       txt(potong(val, Math.max(20, vW - 24), o), vx, base, o);
     };
-    const b1 = infoTop + 5 + 12.5, b2 = b1 + rowH;
+    const b1 = infoTop + 4 + 11, b2 = b1 + rowH;
     const v2W = R - 14 - c2v;
     infoRow('Nama', x.nama || '-', c1k, c1c, c1v, v1W, b1);
     infoRow('Kelas', x.kelas || '-', c2k, c2c, c2v, v2W, b1);
     /* garis pengisi tak lagi menyamping nilai — turun jadi pemisah baris melintang */
-    garis(L, b1 + 9, R, b1 + 9, 1, INK);
+    garis(L, b1 + 8, R, b1 + 8, 1, INK);
     infoRow('Ket', ketStr, c1k, c1c, c1v, v1W, b2);
     infoRow('Via', via, c2k, c2c, c2v, v2W, b2);
-    garis(L, b2 + 9, R, b2 + 9, 1, INK);
+    garis(L, b2 + 8, R, b2 + 8, 1, INK);
     y = infoTop + infoH;
   }
 
@@ -9537,53 +9536,53 @@ async function kwitansiCanvas(x, set, _W, _imgs, _k) {
   /* titik-titik penghubung tak lagi menyamping label — turun jadi garis pemisah
      melintang di bawah tiap baris */
   const barisRinci = (lbl, n) => {
-    rowRinci(lbl, n, y + 13, false);
-    garisTitik(L, y + rowH - 4, R, 2);
+    rowRinci(lbl, n, y + 11, false);
+    garisTitik(L, y + rowH - 3, R, 2);
     y += rowH;
   };
-  y += 12;
+  y += 8;
   items.forEach(i => barisRinci(i.label_tagihan || i.akun || 'Transaksi', i.nominal));
 
-  const jmlH = 38;
+  const jmlH = 33;
   kotakGaris(L, y, R - L, jmlH);
   {
-    const b = y + 23;
+    const b = y + 21;
     txt('Jumlah', L + 7, b, { bold: true, size: 14.5, color: INK });
     txt(':', colonX, b, { bold: true, size: 14.5, color: INK });
     txt('Rp', cRp - 4, b, { bold: true, size: 14.5, align: 'right', color: INK });
     txt(angkaKw(x.nominal), cN - 7, b, { bold: true, size: 15, align: 'right', color: INK });
   }
-  y += jmlH + 8;
+  y += jmlH + 6;
 
   /* ---------- terbilang ---------- */
   txt('Terbilang', L, y + 13, { bold: true, size: 13.5, color: INK });
   txt(':', L + 80, y + 13, { size: 13.5, color: INK });
   txt(terbilangRapi(x.nominal), L + 94, y + 13, { italic: true, size: 13.5, color: INK2 });
-  y += 22;
+  y += 18;
 
   /* ---------- kekurangan biaya pendidikan ---------- */
   if (kek.length) {
-    y += 16;
-    kotak(cx0, y, mainR - cx0, 31, INK);
-    txt('Kekurangan Biaya Pendidikan', (cx0 + mainR) / 2, y + 21, { bold: true, size: 14.5, align: 'center', color: PAPER });
-    y += 31;
-    kotak(cx0, y, mainR - cx0, 26, PAPER);
+    y += 10;
+    kotak(cx0, y, mainR - cx0, 28, INK);
+    txt('Kekurangan Biaya Pendidikan', (cx0 + mainR) / 2, y + 19, { bold: true, size: 14.5, align: 'center', color: PAPER });
+    y += 28;
+    kotak(cx0, y, mainR - cx0, 24, PAPER);
     g.lineWidth = 1.5; g.strokeStyle = INK;
-    g.strokeRect(cx0 + 0.75, y + 0.75, mainR - cx0 - 1.5, 26 - 1.5);
-    txt('Keterangan dan Rincian', (cx0 + mainR) / 2, y + 17, { bold: true, size: 12.5, align: 'center', color: INK });
-    y += 27;
+    g.strokeRect(cx0 + 0.75, y + 0.75, mainR - cx0 - 1.5, 24 - 1.5);
+    txt('Keterangan dan Rincian', (cx0 + mainR) / 2, y + 16, { bold: true, size: 12.5, align: 'center', color: INK });
+    y += 25;
     kek.forEach(k => barisRinci(k.nama, k.nominal));
     kotakGaris(L, y, R - L, jmlH);
-    const b = y + 23;
+    const b = y + 21;
     txt('Total Kekurangan Biaya Pendidikan', L + 7, b, { bold: true, size: 13.5, color: INK });
     txt(':', colonX, b, { bold: true, size: 13.5, color: INK });
     txt('Rp', cRp - 4, b, { bold: true, size: 13.5, align: 'right', color: INK });
     txt(angkaKw(totalKek), cN - 7, b, { bold: true, size: 15, align: 'right', color: INK });
-    y += jmlH + 8;
+    y += jmlH + 6;
   }
 
   /* ---------- footer: kutipan kiri | tanda tangan kanan ---------- */
-  y += 20;
+  y += 10;
   const footTop = y;
   const signW = 234, signR = R, signL = R - signW;
   const quoteR = signL - 20, quoteW = Math.max(160, quoteR - L);
@@ -9612,34 +9611,21 @@ async function kwitansiCanvas(x, set, _W, _imgs, _k) {
   }
   namaBaris.forEach((ln, i) => txt(ln, ttdC, nameBase + i * 17, oNama));
   const nameAkhir = nameBase + (namaBaris.length - 1) * 17;
-  /* cap ditumpuk di atas tanda tangan, digeser sedikit ke kiri */
+  /* cap ditumpuk tepat di atas tanda tangan (rata tengah kolom tanda tangan) */
   if (imCap) {
     const cw = 126, ch = Math.min(126, cw * imCap.height / imCap.width);
-    const capCx = ttdC - 16, capBottom = lineY2 + 11;
+    const capCx = ttdC, capBottom = lineY2 + 6;
     g.save(); g.globalAlpha = 0.92;
     g.drawImage(imCap, capCx - cw / 2, capBottom - ch, cw, ch);
     g.restore();
   }
 
-  /* kutipan (rata kiri) */
+  /* kutipan (rata kiri) — terima kasih saja, ayat sudah tidak dicetak */
   let qy = footTop;
   txt('جزاك الله خيرًا', L, qy + 30, { font: ARABIC, size: 30, color: INK });
   qy += 37;
   txt('Jazakallahu Khairan', L, qy + 11, { size: 11, color: INK2 });
   qy += 15;
-  const AYAT = 'الْمَالُ وَالْبَنُونَ زِينَةُ الْحَيَاةِ الدُّنْيَا وَالْبَاقِيَاتُ الصَّالِحَاتُ خَيْرٌ عِنْدَ رَبِّكَ ثَوَابًا وَخَيْرٌ أَمَلًا';
-  let szA = 18;
-  setFont({ font: ARABIC, size: szA });
-  while (szA > 11 && g.measureText(AYAT).width > quoteW) { szA -= 1; setFont({ font: ARABIC, size: szA }); }
-  const barisAyat = bungkus(AYAT, quoteW, { font: ARABIC, size: szA });
-  qy += 8;
-  barisAyat.forEach((ln, i) => txt(ln, L, qy + 18 + i * 30, { font: ARABIC, size: szA, color: INK }));
-  qy += 18 + barisAyat.length * 30;
-  const TRAD = '"Harta dan anak-anak adalah perhiasan kehidupan dunia tetapi amalan-amalan yang kekal lagi saleh adalah lebih baik pahalanya di sisi Tuhanmu serta lebih baik untuk menjadi harapan." (QS. Al-Kahf: 46)';
-  const barisTr = bungkus(TRAD, quoteW, { size: 12.5 });
-  qy += 6;
-  barisTr.forEach((ln, i) => txt(ln, L, qy + 12 + i * 19, { size: 12.5, color: INK2 }));
-  qy += 12 + barisTr.length * 19 + 4;
 
   const footH = Math.max(qy - footTop, nameAkhir + 4 - footTop);
   /* padding-bottom ruang ornamen sudut bawah — dipangkas dari 46 ke 16 supaya
@@ -9706,8 +9692,8 @@ async function kwitansiCanvas(x, set, _W, _imgs, _k) {
     og.restore();
   }
   og.drawImage(cv, 0, 0, W * S, Htot * S, 0, 0, W, Htot);
-  /* jaga tinggi cetak muat satu halaman A4 (273 mm). Kalau meluber, gambar ulang
-     dengan lebar lebih besar sehingga font menyusut sedikit di bawah 10 pt —
+  /* jaga tinggi cetak muat satu halaman A4 lanskap (tinggi isi 186 mm). Kalau meluber,
+     gambar ulang dengan lebar lebih besar sehingga font menyusut sedikit di bawah 10 pt —
      maksimal 3 langkah supaya tak berputar. Lebar yang dipaksa lewat _W (uji)
      tidak dikoreksi. */
   if ((_W === undefined || _k > 0) && (_k || 0) < 3) {
@@ -9723,8 +9709,9 @@ async function kwitansiCanvas(x, set, _W, _imgs, _k) {
   return out;
 }
 
-/* Cetak = gambar dokumen (JPG/PNG) lewat #kw-print-img — sama dgn tampilan pratinjau */
-function cetakDokumenGambar(src, alt) {
+/* Cetak = gambar dokumen (JPG/PNG) lewat #kw-print-img — sama dgn tampilan pratinjau.
+   lanskap = cetak di kertas A4 lanskap (dipakai kwitansi BKM yang kini berorientasi ke samping) */
+function cetakDokumenGambar(src, alt, lanskap) {
   return new Promise((resolve) => {
     let box = document.getElementById('kw-print-img');
     if (!box) {
@@ -9737,11 +9724,19 @@ function cetakDokumenGambar(src, alt) {
     img.alt = alt || 'Dokumen';
     img.src = src;
     box.appendChild(img);
+    let pg = null;
+    if (lanskap) {
+      pg = document.createElement('style');
+      pg.id = 'kw-page-lanskap';
+      pg.textContent = '@page { size: A4 landscape; margin: 12mm; }';
+      document.head.appendChild(pg);
+    }
     document.body.classList.add('print-kwitansi-img');
     let sudah = false;
     const selesai = () => { if (sudah) return; sudah = true; resolve(); };
     const bersih = () => {
       document.body.classList.remove('print-kwitansi-img');
+      if (pg) { pg.remove(); pg = null; }
       box.remove();
       window.removeEventListener('afterprint', bersih);
       selesai();
@@ -9759,11 +9754,11 @@ function cetakDokumenGambar(src, alt) {
 }
 
 /* Cetak kwitansi = PNG yang sama dengan tombol Simpan PNG (gambar canvas penuh) */
-async function cetakKwitansiCanvas(buatCanvas) {
+async function cetakKwitansiCanvas(buatCanvas, lanskap) {
   let cv;
   try { cv = await buatCanvas(); }
   catch (e) { return toast('Gagal membuat gambar kwitansi: ' + e.message, 'error'); }
-  return cetakDokumenGambar(cv.toDataURL('image/png'), 'Kwitansi');
+  return cetakDokumenGambar(cv.toDataURL('image/png'), 'Kwitansi', lanskap);
 }
 
 /* =========================================================
@@ -10429,7 +10424,7 @@ async function pageKwitansi() {
   /* --- cetak: sama persis dengan PNG unduhan (gambar canvas) --- */
   const cetakIni = () => {
     if (!it) return toast('Pilih dulu salah satu BKM', 'error');
-    return cetakKwitansiCanvas(() => kwitansiCanvas(it, set));
+    return cetakKwitansiCanvas(() => kwitansiCanvas(it, set), true);
   };
   const btnCetak = $('#k-cetak');
   if (btnCetak) btnCetak.onclick = cetakIni;

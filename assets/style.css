@@ -718,8 +718,9 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
    halaman jadi bisa bergeser horizontal pada jendela sempit (zoom 1). */
 .kw-grid > * { min-width: 0; }
 /* Pratinjau BKM/BKK = gambar kanvas (sama persis dengan Cetak / Simpan PNG / WA).
-   Kanvas kini potret (±1,24) sehingga dikunci oleh TINGGI viewport agar tak
-   meluber ke bawah; lebar mengikuti rasio gambar dan tetap dibatasi 100% kolom. */
+   Kanvas BKM kini lanskap (±1,7 — persegi panjang ke samping) sehingga tingginya
+   dikunci oleh viewport agar tak meluber; lebar mengikuti rasio gambar dan tetap
+   dibatasi 100% kolom. */
 .kw-prev { max-width: 100%; margin: 0 auto; }
 .kw-prev img {
   display: block; width: auto; height: auto;
@@ -880,14 +881,11 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 .kw2-band { background: var(--k-h1); color: #fff; text-align: center; font-weight: 800; font-size: 14.5px; padding: 7px 12px; margin-top: 16px; }
 .kw2-band2 { background: var(--k-h2); color: #fff; text-align: center; font-weight: 700; font-size: 12.5px; padding: 5px 12px; }
 
-/* --- footer: terima kasih + ayat | tanda tangan --- */
+/* --- footer: terima kasih | tanda tangan --- */
 .kw2-foot { display: flex; gap: 20px; justify-content: space-between; align-items: flex-start; margin: 20px 16px 0; }
 .kw2-quote { flex: 1 1 auto; text-align: center; min-width: 0; }
-.kw2-ar1, .kw2-ar3 { font-family: 'Scheherazade New', 'Traditional Arabic', 'Arabic Typesetting', 'Amiri', serif; }
-.kw2-ar1 { font-size: 30px; line-height: 1.25; }
+.kw2-ar1 { font-family: 'Scheherazade New', 'Traditional Arabic', 'Arabic Typesetting', 'Amiri', serif; font-size: 30px; line-height: 1.25; }
 .kw2-ar2 { font-size: 11px; color: var(--k-ink2); margin-top: -2px; }
-.kw2-ar3 { font-size: 18px; line-height: 1.7; margin-top: 8px; }
-.kw2-id { font-size: 12.5px; color: var(--k-ink2); line-height: 1.5; margin-top: 6px; }
 .kw2-sign { flex: 0 0 auto; text-align: right; min-width: 236px; }
 .kw2-tgl { font-weight: 700; font-size: 13.5px; }
 .kw2-jab { font-size: 13.5px; margin-top: 8px; }
@@ -896,11 +894,11 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 .kw2-ttdline { min-height: 62px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1.5px solid var(--k-ink); padding-bottom: 4px; margin-top: 36px; }
 .kw2-ttd { max-height: 64px; max-width: 180px; object-fit: contain; display: block; }
 .kw2-cap { width: 124px; height: auto; opacity: .9; flex-shrink: 0; position: relative; left: 22px; margin-right: -14px; z-index: 1; }
-/* kwitansi penerimaan: cap ditumpuk di atas tanda tangan bendahara, digeser sedikit ke kiri */
+/* kwitansi penerimaan: cap ditumpuk tepat di atas tanda tangan (rata tengah) */
 .kw-bkm .kw2-ttdrow { position: relative; }
 .kw-bkm .kw2-cap {
   position: absolute; left: 50%; bottom: 16px; width: 126px; height: auto;
-  transform: translateX(-50%) translateX(-16px);
+  transform: translateX(-50%);
   opacity: .92; z-index: 3; margin: 0; flex-shrink: 0; pointer-events: none;
 }
 .kw2-ttdcol strong { display: block; font-size: 13.5px; margin-top: 7px; }
@@ -997,7 +995,8 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 .kw-bkm .kw2-sec::after { background: #111; }
 
 /* --- blok info + garis pengisi --- */
-.kw-bkm .kw2-info { background: #fff; padding: 5px 0; margin-top: 2px; }
+.kw-bkm .kw2-info { background: #fff; padding: 3px 0; margin-top: 2px; }
+.kw-bkm .kw2-info td { padding: 3px 4px; }
 .kw-bkm .kw2-info .k { color: #111; font-weight: 700; }
 .kw-bkm .kw2-info .v { color: #111; padding-right: 14px; }
 .kw-bkm .kw2-info .lw { display: flex; align-items: flex-end; gap: 7px; width: 100%; }
@@ -1005,7 +1004,7 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 .kw-bkm .kw2-info .lw .ld { flex: 1 1 auto; min-width: 16px; border-bottom: 1px solid #111; margin-bottom: 3px; }
 
 /* --- rincian + garis titik-titik --- */
-.kw-bkm .kw2-rinci td { border-bottom: none; padding: 5px 4px; }
+.kw-bkm .kw2-rinci td { border-bottom: none; padding: 3px 4px; }
 .kw-bkm .kw2-rinci .k { color: #111; width: auto; }
 .kw-bkm .kw2-rinci .lw { display: flex; align-items: flex-end; gap: 8px; width: 100%; }
 .kw-bkm .kw2-rinci .lw .t { flex: 0 1 auto; min-width: 0; }
@@ -1014,7 +1013,7 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 
 /* --- baris Jumlah: kotak bergaris --- */
 .kw-bkm .kw2-rinci tr.kw2-jumlah td {
-  background: #fff; color: #111; font-weight: 800; padding: 8px 7px;
+  background: #fff; color: #111; font-weight: 800; padding: 6px 7px;
   border-top: 2.5px solid #111; border-bottom: 2.5px solid #111;
 }
 .kw-bkm .kw2-rinci tr.kw2-jumlah td:first-child { border-left: 2.5px solid #111; }
@@ -1032,7 +1031,7 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 
 /* --- footer: kutipan kiri | tanda tangan kanan --- */
 .kw-bkm .kw2-quote { text-align: left; }
-.kw-bkm .kw2-ar2, .kw-bkm .kw2-id { color: #333; }
+.kw-bkm .kw2-ar2 { color: #333; }
 .kw-bkm .kw2-sign { text-align: center; min-width: 234px; }
 .kw-bkm .kw2-ttdrow { justify-content: center; }
 .kw-bkm .kw2-ttdline { border-bottom-color: #111; }
@@ -1057,12 +1056,12 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 
 /* --- jarak aman ornamen sudut: kop, judul, tabel, kutipan & foto tidak menabrak sudut --- */
 .kw-bkm .kw2-head { padding: 16px 54px; }
-.kw-bkm .kw2-judul { padding: 16px 58px 0; }
-.kw-bkm .kw2-sec { padding: 10px 56px 8px; }
+.kw-bkm .kw2-judul { padding: 12px 58px 0; }
+.kw-bkm .kw2-sec { padding: 7px 56px 6px; }
 .kw-bkm .kw2-info { width: calc(100% - 108px); margin: 2px 54px 0; }
-.kw-bkm .kw2-rinci { width: calc(100% - 108px); margin: 12px 54px 0; }
-.kw-bkm .kw2-terbilang { width: calc(100% - 108px); margin: 9px 54px 0; }
-.kw-bkm .kw2-foot { margin: 20px 54px 0; padding-bottom: 52px; }
+.kw-bkm .kw2-rinci { width: calc(100% - 108px); margin: 8px 54px 0; }
+.kw-bkm .kw2-terbilang { width: calc(100% - 108px); margin: 6px 54px 0; }
+.kw-bkm .kw2-foot { margin: 12px 54px 0; padding-bottom: 52px; }
 .kw-bkm .kw2-side-body { padding: 12px 14px 54px; }
 
 @media (max-width: 780px) {
@@ -1459,11 +1458,12 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
     display: block !important; position: static; padding: 0; margin: 0;
     text-align: center;
   }
-  /* Kwitansi dicetak LEBAR PENUH (100% area cetak A4 = 186 mm); tingginya ikut
-     rasio gambar. Kanvas BKM digambar pada lebar 712 px supaya badan teks 13,5 px
-     tercetak 10 pt; tinggi dijaga ≤ 273 mm (tinggi isi A4) oleh koreksi di
-     kwitansiCanvas, sehingga hasilnya selalu muat satu halaman. max-width menjaga
-     rasio tetap utuh bila kertas lebih sempit dari lebar hasil hitungan. */
+  /* Kwitansi dicetak LEBAR PENUH (100% area cetak — A4 lanskap 273 mm, @page
+     landscape disuntik cetakDokumenGambar); tingginya ikut rasio gambar. Kanvas BKM
+     digambar pada lebar ±1043 px supaya badan teks 13,5 px tercetak 10 pt; tinggi
+     dijaga ≤ 186 mm (tinggi isi A4 lanskap) oleh koreksi di kwitansiCanvas, sehingga
+     hasilnya selalu muat satu halaman. max-width menjaga rasio tetap utuh bila kertas
+     lebih sempit dari lebar hasil hitungan. */
   body.print-kwitansi-img #kw-print-img img {
     display: block; width: 100%; height: auto;
     max-width: 100%; margin: 0 auto;
