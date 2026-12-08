@@ -2105,18 +2105,23 @@ body.mode-wali .toast.error { background: var(--red); color: #fff; }
 .kk-ttd-kiri, .kk-ttd-kanan { display: flex; flex-direction: column; gap: 4px; }
 .kk-ttd-kanan { align-items: flex-end; text-align: right; }
 .kk-ttd-kecil { font-size: 11.5px; }
-.kk-ttd-cap { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; }
-.kk-cap { max-height: 52px; max-width: 84px; object-fit: contain; opacity: .95; }
 .kk-ttd-blok { display: flex; flex-direction: column; align-items: center; min-width: 170px; text-align: center; }
 .kk-ttd-ruang { height: 52px; }
 .kk-ttd-img { max-height: 52px; max-width: 170px; object-fit: contain; }
 .kk-ttd-blok strong { font-size: 12.5px; }
 .kk-ttd-blok span { font-size: 11.5px; color: #46618a; }
-/* garis tanda tangan — tanda tangan duduk di garis, nama di bawah garis */
+/* garis tanda tangan — tanda tangan duduk di garis, nama di bawah garis;
+   foto cap ditimpa tepat di atas tanda tangan (rata tengah, menyeberangi garis) */
 .kk-ttd-ttd {
+  position: relative;
   display: flex; align-items: flex-end; justify-content: center;
   min-height: 52px; width: 100%; padding-bottom: 3px; margin-top: 2px;
   border-bottom: 1.5px solid #0f2440;
+}
+.kk-ttd-capov {
+  position: absolute; left: 50%; bottom: -4px; transform: translateX(-50%);
+  max-height: 50px; max-width: 104px; width: auto; object-fit: contain;
+  opacity: .92; z-index: 2; pointer-events: none;
 }
 
 /* baris rencana/angsur di portal wali */

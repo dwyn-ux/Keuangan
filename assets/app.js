@@ -9655,7 +9655,11 @@ async function kwitansiCanvas(x, set, _W, _imgs, _k) {
   /* ---------- ornamen sudut ---------- */
   if (imOrn) {
     const put = (px, py, fx, fy) => {
-      g.save(); g.translate(px, py); g.scale(fx ? -1 : 1, fy ? -1 : 1);
+      /* sebelum dicerminkan, geser dulu ke sisi kotak yang benar — tanpa ini
+         ornamen terbalik justru tergambar 40 px di LUAR kotak sasaran
+         (pojok bawah terlalu tinggi, pojok kanan terlalu jauh ke kiri) */
+      g.save(); g.translate(px + (fx ? ORN : 0), py + (fy ? ORN : 0));
+      g.scale(fx ? -1 : 1, fy ? -1 : 1);
       g.drawImage(imOrn, 0, 0, ORN, ORN); g.restore();
     };
     put(ORN_IN, ORN_IN, false, false);
@@ -11983,18 +11987,17 @@ function kartuKepulanganHTML(d) {
     <div class="kk-ttd">
       <div class="kk-ttd-kiri">
         <span class="kk-ttd-kecil">Mengetahui,</span>
-        ${p.cap ? `<div class="kk-ttd-cap"><img class="kk-cap" src="${esc(p.cap)}" alt=""></div>` : ''}
         <div class="kk-ttd-blok">
           <strong>Mudir</strong>
           <div class="kk-ttd-ttd">
             ${p.ttd_mudir ? `<img class="kk-ttd-img" src="${esc(p.ttd_mudir)}" alt="">` : '<div class="kk-ttd-ruang"></div>'}
+            ${p.cap ? `<img class="kk-ttd-capov" src="${esc(p.cap)}" alt="">` : ''}
           </div>
           <span>${esc(p.mudir || '')}</span>
         </div>
       </div>
       <div class="kk-ttd-kanan">
         <span>${esc(p.kota || 'Ngawen')}, ${tglPanjang(d.hari_ini)}</span>
-        ${p.cap ? '<div class="kk-ttd-cap" aria-hidden="true"></div>' : ''}
         <div class="kk-ttd-blok">
           <strong>Bendahara</strong>
           <div class="kk-ttd-ttd">
