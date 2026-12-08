@@ -916,6 +916,22 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 .kw-bkk .kw2-head strong { font-size: 17px; letter-spacing: .4px; }
 .kw-bkk .kw2-head span { font-size: 13px; color: #0d47a1; }
 .kw-bkk .kw2-head-side { background: var(--k-hl); color: var(--k-h2); font-weight: 800; font-size: 13.5px; display: grid; place-items: center; text-align: center; padding: 10px; letter-spacing: .3px; }
+/* Kolom foto nota BKK diposisikan absolut: tinggi kwitansi hanya ditentukan konten
+   utama (kolom kiri) — foto diskalakan agar MUAT dalam tinggi kwitansi, sehingga
+   foto tinggi tidak menambah tinggi kwitansi / ruang kosong di bawah tanda tangan
+   dan skala cetak 3/halaman tidak ikut mengecil. */
+.kw2.kw-bkk.kw-ada-side { position: relative; grid-template-columns: minmax(0, 1fr) 236px; }
+/* kedua isi dipaksa ke kolom 1 — kolom 2 hanya milik sidecol (absolut) */
+.kw2.kw-bkk.kw-ada-side > .kw2-head { grid-area: 1 / 1; }
+.kw2.kw-bkk.kw-ada-side > .kw2-main { grid-area: 2 / 1; }
+.kw-bkk .kw2-sidecol {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 236px;
+  display: flex; flex-direction: column; min-width: 0;
+  border-left: 1.5px solid var(--k-line); background: var(--k-soft);
+}
+.kw-bkk .kw2-sidecol .kw2-head-side { flex: 0 0 auto; }
+.kw-bkk .kw2-sidecol .kw2-side-body { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.kw-bkk .kw2-sidecol .kw2-side-body img { max-height: 100%; }
 .kw2-bandrow { background: var(--k-h2); color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 16px; font-size: 14px; }
 .kw2-bandrow strong { font-size: 15px; letter-spacing: .3px; }
 .kw2-bandrow.sub { background: var(--k-h1); color: #fff; font-size: 13px; padding: 6px 16px; }
@@ -1067,6 +1083,10 @@ tbody tr:hover td.rc-belum { background: #fee2e2; }
 @media (max-width: 780px) {
   .kw2.kw-ada-side { grid-template-columns: minmax(0, 1fr); }
   .kw2-side { border-left: none; border-top: 1.5px solid var(--k-line); }
+  /* foto nota BKK kembali mengalir (di bawah isi) — jangan menimpa konten */
+  .kw2.kw-bkk.kw-ada-side { grid-template-columns: minmax(0, 1fr); }
+  .kw-bkk .kw2-sidecol { position: static; width: auto; border-left: none; border-top: 1.5px solid var(--k-line); }
+  .kw-bkk .kw2-sidecol .kw2-side-body { min-height: 220px; overflow: visible; }
   .kw2-foot { flex-direction: column; }
   .kw2-sign { text-align: center; }
   .kw2-ttdrow { justify-content: center; }

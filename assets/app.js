@@ -9964,7 +9964,6 @@ function kwBkkHTML(j, set) {
         <span>${esc(set.alamat)}</span>
       </div>
     </div>
-    ${sisi ? `<div class="kw2-head-side">${esc(judulSisi)}</div>` : ''}
     <div class="kw2-main">
       <div class="kw2-bandrow"><strong>BUKTI PENGELUARAN KAS</strong><span>${esc(j.no_bkk || '-')}</span></div>
       <div class="kw2-bandrow sub"><span>${esc(set.nama_pesantren)}</span><span>No Nota : ${esc(j.no_bkk || '-')}</span></div>
@@ -10013,7 +10012,10 @@ function kwBkkHTML(j, set) {
         </div>` : ''}
       </div>
     </div>
-    ${sisi ? `<div class="kw2-side"><div class="kw2-side-body"><img src="${esc(sisi)}" alt="Bukti"></div></div>` : ''}
+    ${sisi ? `<div class="kw2-sidecol">
+      <div class="kw2-head-side">${esc(judulSisi)}</div>
+      <div class="kw2-side-body"><img src="${esc(sisi)}" alt="Bukti"></div>
+    </div>` : ''}
   </div>`;
 }
 
