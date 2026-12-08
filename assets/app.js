@@ -4739,10 +4739,10 @@ function slipHTML(b, it, elId) {
 
       <table class="surat-tbl bk-tbl">
         <thead><tr>
-          <th class="num" style="width:44px">No</th><th>Keterangan</th>
-          <th class="num" style="width:70px">Vol</th>
-          <th class="num" style="width:150px">Satuan</th>
-          <th class="num" style="width:170px">Total</th>
+          <th class="num" style="width:34px">No</th><th>Keterangan</th>
+          <th class="num" style="width:54px">Vol</th>
+          <th class="num" style="width:126px">Satuan</th>
+          <th class="num" style="width:146px">Total</th>
         </tr></thead>
         <tbody>
           ${grup('A', 'Gaji Pokok', rPokok)}
